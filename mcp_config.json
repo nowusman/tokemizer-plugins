@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "tokemizer": {
+      "serverUrl": "https://www.tokemizer.com/api/mcp/agent"
+    }
+  }
+}
