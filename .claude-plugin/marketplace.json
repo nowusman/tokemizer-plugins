@@ -1,0 +1,13 @@
+{
+  "name": "tokemizer",
+  "owner": {
+    "name": "Tokemizer"
+  },
+  "plugins": [
+    {
+      "name": "tokemizer",
+      "source": "./plugins/tokemizer",
+      "description": "Get compact context from authorized text files and recover exact source lines."
+    }
+  ]
+}
