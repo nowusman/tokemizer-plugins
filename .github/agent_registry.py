@@ -1,0 +1,95 @@
+# Copyright (c) 2026 Tokemizer. All rights reserved.
+"""Check public registry files against reviewed agent distributions."""
+
+import argparse
+import base64
+import hashlib
+import json
+import tarfile
+from email.parser import BytesParser
+from pathlib import Path
+from typing import Any
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+from zipfile import ZipFile
+
+
+def release_metadata(url: str) -> dict[str, Any] | None:
+    try:
+        with urlopen(Request(url, headers={"Cache-Control": "no-cache"}), timeout=30) as response:
+            return json.load(response)
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        return None
+
+
+def pypi_release_complete(distributions: Path, repository: str) -> bool:
+    (source,) = distributions.glob("tokemizer_sdk-*.tar.gz")
+    (wheel,) = distributions.glob("tokemizer_sdk-*.whl")
+    version = source.name.removeprefix("tokemizer_sdk-").removesuffix(".tar.gz")
+    if wheel.name != f"tokemizer_sdk-{version}-py3-none-any.whl":
+        raise ValueError("The Python distributions must have the same version.")
+    with ZipFile(wheel) as archive:
+        metadata = archive.read(f"tokemizer_sdk-{version}.dist-info/METADATA")
+    with tarfile.open(source, "r:gz") as archive:
+        source_metadata = archive.extractfile(f"tokemizer_sdk-{version}/PKG-INFO")
+        if source_metadata is None:
+            raise ValueError("The Python source archive is missing its metadata.")
+        for payload in (metadata, source_metadata.read()):
+            project = BytesParser().parsebytes(payload, headersonly=True)
+            if (
+                project["Name"] != "tokemizer-sdk"
+                or project["Version"] != version
+                or f"Repository, https://github.com/{repository}" not in project.get_all("Project-URL", [])
+            ):
+                raise ValueError("Python package identity or publishing repository does not match.")
+    expected = {file.name: hashlib.sha256(file.read_bytes()).hexdigest() for file in (source, wheel)}
+    release = release_metadata(f"https://pypi.org/pypi/tokemizer-sdk/{quote(version, safe='')}/json")
+    if release is None:
+        return False
+    published = set()
+    for file in release["urls"]:
+        name = file["filename"]
+        if name not in expected or file["digests"]["sha256"] != expected[name] or file.get("yanked"):
+            raise ValueError(f"PyPI has a different or withdrawn file for version {version}.")
+        published.add(name)
+    return published == expected.keys()
+
+
+def npm_release_complete(distributions: Path, package: str, repository: str) -> bool:
+    (tarball,) = distributions.glob("*.tgz")
+    with tarfile.open(tarball, "r:gz") as archive:
+        metadata = archive.extractfile("package/package.json")
+        if metadata is None:
+            raise ValueError("The reviewed tarball is missing its package manifest.")
+        manifest = json.load(metadata)
+    if manifest["name"] != package or manifest["repository"]["url"] != f"git+https://github.com/{repository}.git":
+        raise ValueError("Package name or publishing repository does not match.")
+    version = manifest["version"]
+    release = release_metadata(f"https://registry.npmjs.org/{quote(package, safe='@')}/{quote(version, safe='')}")
+    if release is None:
+        return False
+    integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball.read_bytes()).digest()).decode("ascii")
+    if release["name"] != package or release["version"] != version or release["dist"]["integrity"] != integrity:
+        raise ValueError(f"npm has a different tarball for {package}@{version}.")
+    return True
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", choices=("tokemizer-sdk", "@tokemizer/sdk", "@tokemizer/opencode"))
+    parser.add_argument("distributions", type=Path)
+    parser.add_argument("repository")
+    args = parser.parse_args()
+    complete = (
+        pypi_release_complete(args.distributions, args.repository)
+        if args.package == "tokemizer-sdk"
+        else npm_release_complete(args.distributions, args.package, args.repository)
+    )
+    print("true" if complete else "false")
+
+
+if __name__ == "__main__":
+    main()
