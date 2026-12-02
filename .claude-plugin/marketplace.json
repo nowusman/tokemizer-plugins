@@ -5,9 +5,10 @@
   },
   "plugins": [
     {
-      "name": "tokemizer",
+      "name": "tokemizer-context",
       "source": "./plugins/tokemizer",
       "description": "Get compact context from authorized text files and recover exact source lines."
     }
-  ]
+  ],
+  "description": "Get compact context from authorized text files and recover exact source lines."
 }
