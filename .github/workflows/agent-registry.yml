@@ -29,7 +29,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Download the published distributions and verify their digests
@@ -76,7 +76,7 @@ jobs:
       - if: inputs.package != 'tokemizer-sdk' && steps.registry.outputs.complete != 'true'
         uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: "26.14.0"
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Publish the reviewed npm tarball
