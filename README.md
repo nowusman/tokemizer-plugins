@@ -1,6 +1,10 @@
 # Tokemizer for Antigravity
 
-In Antigravity IDE, put the extracted `antigravity` folder in your project's `.agents/plugins/` directory. In the CLI, run `agy plugin validate --strict ./antigravity` and `agy plugin install ./antigravity` from the directory containing the extracted folder. Open Customizations and authenticate Tokemizer. Try the sample build log or connect MCP directly from the [Integration page](https://www.tokemizer.com/dashboard/integration?app=antigravity).
+In the Antigravity App or IDE, put the extracted `antigravity` folder in your project’s `.agents/plugins/` directory. In the CLI, run `agy plugin validate --strict ./antigravity` and `agy plugin install ./antigravity` from the directory containing the extracted folder. Open Customizations and sign in to Tokemizer. [Integration page](https://www.tokemizer.com/dashboard/integration?app=antigravity)
+
+When Paste is enabled in Antigravity App 2.34 or later, ask **Open Tokemizer Paste** before writing your draft. Paste into the inline card using Ctrl+V or Command+V. Review and copy the result, then paste it into your draft. Use **Load sample log** to try it first.
+
+To prepare complete reads of an approved log or text file, open **Local workspace tools** in Integration, select the file scope, and enable preparation on read. Reload that project after running setup.
 
 ## Tokemizer repository tools
 
