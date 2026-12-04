@@ -1,8 +1,8 @@
 # Tokemizer for agents
 
-From the directory containing the extracted marketplace, run `claude plugin marketplace add ./claude-marketplace` and `claude plugin install tokemizer-context@tokemizer`. Use `/mcp` to authorize Tokemizer.
+From the directory containing the extracted marketplace, run `claude plugin install tokemizer-context --marketplace ./claude-marketplace`. Use `/mcp` to authorize Tokemizer.
 
-For optional workspace tools, install the released Python SDK wheel with its `mcp` extra. Set `TOKEMIZER_API_KEY` in the Claude Code process environment and from your approved workspace run `claude mcp add --transport stdio tokemizer-local -- tokemizer-local-mcp --authorize-upload --root "/absolute/path/to/approved/workspace" --file logs/build.log`, substituting the approved workspace and a relative file you authorize. Repeat `--file` for each approved path or use `--authorize-workspace` for the approved Git root. The Tokemizer skill can map and search that scope. Add `--allow-exact-recovery` to authorize exact original recovery.
+For optional workspace tools, install the released Python SDK wheel with its `mcp` extra. Set `TOKEMIZER_API_KEY` before launching Claude Code. Use `cd` to enter your approved project and run `claude mcp add --scope local --transport stdio tokemizer-local -- python -m tokemizer_sdk.local_mcp --authorize-upload --root "/absolute/path/to/approved/workspace" --file logs/build.log`, substituting the approved workspace and a relative file you authorize. Repeat `--file` for each approved path or use `--authorize-workspace` for the approved Git root. The Tokemizer skill can map and search that scope. Add `--allow-exact-recovery` to authorize exact original recovery.
 
 Connect the Tokemizer account you use for your references. In your agent, use the remote MCP endpoint at https://www.tokemizer.com/api/mcp/agent. Get a sample or authorize a file on the [Integration page](https://www.tokemizer.com/dashboard/integration?app=claude-code&try=sample). Copy the example question into the same agent. The Integration page lists available in-app Paste options for your host.
 
