@@ -1,11 +1,66 @@
 {
   "name": "tokemizer-context",
   "displayName": "Tokemizer",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Get compact context from authorized text files and recover exact source lines. Includes skills for context, setup, and Paste.",
-  "author": { "name": "Tokemizer", "url": "https://www.tokemizer.com" },
+  "author": {
+    "name": "Tokemizer",
+    "url": "https://www.tokemizer.com"
+  },
   "repository": "https://github.com/nowusman/tokemizer-plugins",
   "homepage": "https://www.tokemizer.com",
   "icon": "./.claude-plugin/icon.png",
-  "privacyPolicyUrl": "https://www.tokemizer.com/privacy"
+  "privacyPolicyUrl": "https://www.tokemizer.com/privacy",
+  "network": {
+    "hosts": [
+      "www.tokemizer.com"
+    ]
+  },
+  "userConfig": {
+    "workspace": {
+      "type": "string",
+      "title": "Approved workspace",
+      "description": "Absolute path of the workspace approved for preparation."
+    },
+    "prepare_prompts": {
+      "type": "boolean",
+      "title": "Prepare submitted prompts",
+      "description": "Authorize preparation of eligible plain-text submissions.",
+      "default": false
+    },
+    "prepare_skill_file": {
+      "type": "string",
+      "title": "Approved skill or command file",
+      "description": "Workspace path starting with ./, for example ./.claude/skills/retry/SKILL.md. Authorizes sending the expanded text, arguments and injected command output to Tokemizer."
+    },
+    "prepare_source_file": {
+      "type": "string",
+      "title": "Approved source file",
+      "description": "Workspace path to one UTF-8 text file starting with ./, for example ./src/retry.ts. Authorizes sending this file\u2019s verified text to Tokemizer when you mention it with @."
+    },
+    "prepare_read_file": {
+      "type": "boolean",
+      "title": "Prepare whole-file Read",
+      "description": "Authorize preparation of whole-file reads for the approved file. Large supported source files use an outline with exact line ranges.",
+      "default": false
+    },
+    "prepare_bash": {
+      "type": "boolean",
+      "title": "Prepare Bash output",
+      "description": "Authorize preparation of permitted Bash output in the approved workspace, including subagents running there.",
+      "default": false
+    },
+    "optimizer_origin": {
+      "type": "string",
+      "title": "Tokemizer origin",
+      "description": "The Tokemizer deployment trusted with the API key and selected text.",
+      "default": "https://www.tokemizer.com"
+    },
+    "tokemizer_api_key": {
+      "type": "string",
+      "title": "Tokemizer API key",
+      "description": "Authorize context preparation with an existing Tokemizer API key.",
+      "sensitive": true
+    }
+  }
 }
