@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "postToolUse": [
+      {
+        "matcher": "^MCP:",
+        "command": "python -I -B ./hooks/run.py",
+        "timeout": 6
+      }
+    ]
+  }
+}

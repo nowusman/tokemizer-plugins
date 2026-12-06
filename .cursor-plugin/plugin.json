@@ -1,11 +1,12 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tokemizer",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Get compact context from authorized text files and recover exact source lines.",
   "author": {
     "name": "Tokemizer",
     "url": "https://www.tokemizer.com"
   },
-  "repository": "https://github.com/nowusman/tokemizer-plugins"
+  "repository": "https://github.com/nowusman/tokemizer-plugins",
+  "license": "MIT",
+  "logo": "assets/icon.png"
 }
