@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "type": "command",
+        "exec": "python",
+        "args": ["-I", "-B", "${PLUGIN_ROOT}/hooks/run.py", "copilot", "--hook"],
+        "matcher": "bash|powershell|view",
+        "timeoutSec": 6
+      }
+    ]
+  }
+}
