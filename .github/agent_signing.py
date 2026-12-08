@@ -144,7 +144,7 @@ def submit(release_id: int, component: str, folder: Path) -> None:
         status = api(f"actions/runs/{run_id}")
         if (
             status["head_branch"] != "main"
-            or status["path"] != ".github/workflows/agent-sign.yml"
+            or status["path"].partition("@")[0] != ".github/workflows/agent-sign.yml"
         ):
             raise ValueError("Expected the public main signing workflow.")
         if status["status"] == "completed":
@@ -298,7 +298,7 @@ def main() -> None:
         else:
             validate_payload(directory, args.component, revision[1])
             signed = directory.parent / f"signed-{args.component}.tar.gz"
-            subprocess.run([tar, "-czf", signed, "-C", directory, "."], check=True)
+            subprocess.run([tar, "-czf", signed, "."], cwd=directory, check=True)
             transfer(args.draft, signed, upload=True)
 
 

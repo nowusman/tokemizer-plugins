@@ -266,12 +266,14 @@ jobs:
         with: { persist-credentials: false }
       - uses: ./.github/actions/release-download
         with: { release-tag: "${{ env.RELEASE_TAG }}", keys: paste_chrome_store }
-      - uses: actions/cache@v4
+      - id: receipt
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/tokemizer-edge-submission
           key: edge-submission-${{ vars.EDGE_PRODUCT_ID }}-${{ needs.attest.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: edge-submission-${{ vars.EDGE_PRODUCT_ID }}-${{ needs.attest.outputs.version }}-
       - name: Submit the released browser package to Edge Add-ons
+        id: submit
         env:
           VERSION: ${{ needs.attest.outputs.version }}
           PRODUCT: ${{ vars.EDGE_PRODUCT_ID }}
@@ -308,9 +310,13 @@ jobs:
           fi
           unzip -p "$archive" manifest.json | jq -e --arg v "$VERSION" '.version == $v and (has("key") | not)'
           submit() {
-            local location id
-            location=$(api -X POST -o /dev/null -w '%header{location}' "$@")
-            id=${location##*/}; [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]]; printf '%s' "$id"
+            local response location id
+            response=$(api -X POST -o /dev/null -w '%{http_code} %header{location}' "$@") || return
+            [[ "$response" == '202 '* ]] || { echo "Edge did not accept the request (HTTP ${response%% *})." >&2; return 1; }
+            location=${response#* }
+            id=${location##*/}
+            [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Edge did not return a valid operation ID." >&2; return 1; }
+            printf '%s' "$id"
           }
           upload=$(submit -H 'Content-Type: application/zip' --data-binary "@$archive" "$endpoint/draft/package")
           for attempt in {1..40}; do
@@ -321,7 +327,14 @@ jobs:
           test "$status" = Succeeded
           operation=$(submit -H 'Content-Type: application/json' --data "{\"notes\":\"Tokemizer $VERSION\"}" "$endpoint")
           printf '%s' "$operation" > tokemizer-edge-submission
+          echo "received=true" >> "$GITHUB_OUTPUT"
           case "$(state "$endpoint" "$operation")" in
             InProgress|Succeeded) echo "Microsoft accepted Edge submission $operation for $VERSION." >> "$GITHUB_STEP_SUMMARY" ;;
             *) exit 1 ;;
           esac
+      - name: Save the accepted Edge submission for retries
+        if: always() && steps.submit.outputs.received == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/tokemizer-edge-submission
+          key: ${{ steps.receipt.outputs.cache-primary-key }}
