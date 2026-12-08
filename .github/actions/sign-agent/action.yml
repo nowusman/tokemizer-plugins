@@ -1,0 +1,71 @@
+name: Sign Tokemizer native downloads
+description: Sign release files with the publisher identity and notarize macOS downloads.
+inputs:
+  directory: { required: true, description: Native files to sign }
+runs:
+  using: composite
+  steps:
+    - if: runner.os == 'Windows'
+      uses: azure/login@v2
+      with:
+        client-id: ${{ env.AZURE_CLIENT_ID }}
+        tenant-id: ${{ env.AZURE_TENANT_ID }}
+        subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+    - if: runner.os == 'Windows'
+      uses: azure/artifact-signing-action@v2.0.0
+      with:
+        endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
+        signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
+        certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
+        files-folder: ${{ inputs.directory }}
+        files-folder-filter: exe,ps1
+        files-folder-recurse: false
+        file-digest: SHA256
+        timestamp-rfc3161: http://timestamp.acs.microsoft.com
+        timestamp-digest: SHA256
+    - if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        SIGN_DIRECTORY: ${{ inputs.directory }}
+      run: |
+        $files = @(Get-ChildItem -LiteralPath $env:SIGN_DIRECTORY -File | Where-Object { $_.Extension -in '.exe', '.ps1' })
+        if (!$files.Count) { throw 'No Windows executables or scripts to sign' }
+        foreach ($file in $files) {
+          $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+          if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode') { throw "Invalid signature on $($file.Name)" }
+        }
+    - if: runner.os == 'macOS'
+      shell: bash
+      env:
+        SIGN_DIRECTORY: ${{ inputs.directory }}
+      run: |
+        set -euo pipefail
+        keys=$(mktemp -d)
+        keychain="$keys/signing.keychain-db"
+        password=$(openssl rand -hex 24)
+        trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$keys"' EXIT
+        printf '%s' "$APPLE_DEVELOPER_ID_P12" | base64 -D > "$keys/identity.p12"
+        security create-keychain -p "$password" "$keychain"
+        security unlock-keychain -p "$password" "$keychain"
+        security import "$keys/identity.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+        security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+        identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ {print $2; exit}')
+        test -n "$identity"
+        sign() {
+          codesign --force --keychain "$keychain" --sign "$identity" --timestamp --options runtime "$1"
+          codesign --verify --strict "$1"
+          codesign --display --verbose=4 "$1" 2>&1 | grep -Fx "TeamIdentifier=$APPLE_TEAM_ID"
+        }
+        while IFS= read -r -d '' item; do
+          if [[ -f "$item" ]] && [[ "$(file -b "$item")" == *Mach-O* ]]; then sign "$item"
+          elif [[ -d "$item" && ( "$item" == *.framework || "$item" == *.app ) ]]; then sign "$item"; fi
+        done < <(find "$SIGN_DIRECTORY" -depth \( -type f -o -type d \) -print0)
+        ditto -c -k --keepParent "$SIGN_DIRECTORY" "$keys/notarize.zip"
+        xcrun notarytool submit "$keys/notarize.zip" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" \
+          --team-id "$APPLE_TEAM_ID" --wait --output-format json > "$keys/notarization.json"
+        python -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["id"],r["status"]); sys.exit(r["status"]!="Accepted")' "$keys/notarization.json"
+        while IFS= read -r -d '' app; do
+          codesign --verify --deep --strict "$app"
+          xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+        done < <(find "$SIGN_DIRECTORY" -name '*.app' -type d -print0)

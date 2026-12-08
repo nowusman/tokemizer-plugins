@@ -77,17 +77,40 @@ def npm_release_complete(distributions: Path, package: str, repository: str) -> 
     return True
 
 
+def mcp_release_complete(distributions: Path, repository: str) -> bool:
+    manifest = json.loads((distributions / "server.json").read_bytes())
+    name, version = manifest["name"], manifest["version"]
+    if name != "com.tokemizer/agent" or manifest["repository"]["url"] != f"https://github.com/{repository}":
+        raise ValueError("Unexpected MCP registry identity or repository.")
+    url = f"https://registry.modelcontextprotocol.io/v0.1/servers/{quote(name, safe='')}/versions/{quote(version, safe='')}"
+    release = release_metadata(url)
+    if release is None:
+        return False
+    published = release["server"]
+    if release.get("_meta", {}).get("io.modelcontextprotocol.registry/official", {}).get("status") != "active":
+        raise ValueError(f"MCP Registry has a withdrawn or unverified version for {name}@{version}.")
+    for field in manifest.keys() - {"repository"}:
+        if published.get(field) != manifest[field]:
+            raise ValueError(f"MCP Registry has different {field} for {name}@{version}.")
+    if any(published.get("repository", {}).get(key) != value for key, value in manifest["repository"].items()):
+        raise ValueError("MCP Registry has a different publishing repository.")
+    if published.get("packages") and "packages" not in manifest:
+        raise ValueError("MCP Registry advertises extra packages for this hosted server.")
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", choices=("tokemizer-sdk", "@tokemizer/sdk", "@tokemizer/opencode"))
+    parser.add_argument("package", choices=("tokemizer-sdk", "@tokemizer/sdk", "@tokemizer/opencode", "mcp"))
     parser.add_argument("distributions", type=Path)
     parser.add_argument("repository")
     args = parser.parse_args()
-    complete = (
-        pypi_release_complete(args.distributions, args.repository)
-        if args.package == "tokemizer-sdk"
-        else npm_release_complete(args.distributions, args.package, args.repository)
-    )
+    if args.package == "mcp":
+        complete = mcp_release_complete(args.distributions, args.repository)
+    elif args.package == "tokemizer-sdk":
+        complete = pypi_release_complete(args.distributions, args.repository)
+    else:
+        complete = npm_release_complete(args.distributions, args.package, args.repository)
     print("true" if complete else "false")
 
 
