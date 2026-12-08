@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 REPO = "nowusman/tokemizer-plugins"
 API = f"repos/{REPO}"
 TARGETS = ("windows-x64", "windows-arm64", "macos-x64", "macos-arm64")
+STABLE_VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 COMPONENTS = {
     *(f"runtime-{target}" for target in TARGETS),
     *(f"installers-{target}" for target in TARGETS),
@@ -27,15 +28,52 @@ COMPONENTS = {
 
 
 def api(path: str, payload: dict | None = None, method: str | None = None) -> dict:
-    args = ["gh", "api", "-H", "X-GitHub-Api-Version: 2026-03-10", f"{API}/{path}"]
-    if method:
-        args.extend(["--method", method])
+    method = method or ("POST" if payload is not None else "GET")
+    args = [
+        "gh",
+        "api",
+        "-H",
+        "X-GitHub-Api-Version: 2026-03-10",
+        f"{API}/{path}",
+        "--method",
+        method,
+    ]
     if payload is not None:
-        args.extend(["--method", "POST", "--input", "-"])
-    result = subprocess.check_output(
-        args, input=json.dumps(payload).encode() if payload is not None else None
+        args.extend(["--input", "-"])
+    result = subprocess.run(
+        args,
+        input=json.dumps(payload) if payload is not None else None,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=60,
     )
-    return json.loads(result) if result.strip() else {}
+    if result.returncode:
+        detail = result.stderr.strip() or f"gh exited with code {result.returncode}."
+        if (
+            path.endswith("/dispatches")
+            and "Resource not accessible by personal access token (HTTP 403)" in detail
+        ):
+            detail += (
+                f"\nSet the Actions permission to Read and write on {REPO} for the owner-issued token "
+                "in the private public-plugins environment's PUBLIC_PLUGINS_TOKEN secret."
+            )
+        raise RuntimeError(f"GitHub {method} {API}/{path} failed. {detail}")
+    return json.loads(result.stdout) if result.stdout.strip() else {}
+
+
+def dispatch(workflow: str, inputs: dict[str, str]) -> int:
+    run = api(
+        f"actions/workflows/{workflow}/dispatches", {"ref": "main", "inputs": inputs}
+    )
+    run_id = run.get("workflow_run_id")
+    if type(run_id) is not int or run_id <= 0:
+        raise RuntimeError(
+            f"GitHub accepted the {workflow} request without returning a workflow run ID."
+        )
+    print(
+        f"Public workflow https://github.com/{REPO}/actions/runs/{run_id}", flush=True
+    )
+    return run_id
 
 
 def digest(file: Path) -> str:
@@ -126,19 +164,10 @@ def submit(release_id: int, component: str, folder: Path) -> None:
     ):
         transfer(release_id, signed, upload=False)
         return
-    run = api(
-        "actions/workflows/agent-sign.yml/dispatches",
-        {
-            "ref": "main",
-            "inputs": {
-                "draft": str(release_id),
-                "component": component,
-                "sha256": expected,
-            },
-        },
+    run_id = dispatch(
+        "agent-sign.yml",
+        {"draft": str(release_id), "component": component, "sha256": expected},
     )
-    print(f"Public signing workflow {run['html_url']}", flush=True)
-    run_id = int(run["workflow_run_id"])
     deadline = time.monotonic() + 100 * 60
     while time.monotonic() < deadline:
         status = api(f"actions/runs/{run_id}")
@@ -149,7 +178,9 @@ def submit(release_id: int, component: str, folder: Path) -> None:
             raise ValueError("Expected the public main signing workflow.")
         if status["status"] == "completed":
             if status["conclusion"] != "success":
-                raise ValueError(f"Public signing ended with {status['conclusion']}.")
+                raise RuntimeError(
+                    f"Public signing for {component} ended with {status['conclusion']}."
+                )
             transfer(release_id, signed, upload=False)
             return
         time.sleep(15)
@@ -158,7 +189,7 @@ def submit(release_id: int, component: str, folder: Path) -> None:
 
 def validate_payload(directory: Path, component: str, version: str) -> None:
     """Only release products for this phase may be presented to a platform signer."""
-    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+    if not STABLE_VERSION.fullmatch(version):
         raise ValueError("Expected a stable release version.")
     windows = "-windows-" in component
     platform = component.split("-", 1)[1]
@@ -188,6 +219,7 @@ def main() -> None:
     open_draft.add_argument("public_revision")
     close = commands.add_parser("close")
     close.add_argument("draft", type=int)
+    commands.add_parser("publish-registries").add_argument("version")
     for name in ("submit", "receive", "return"):
         operation = commands.add_parser(name)
         operation.add_argument("draft", type=int)
@@ -202,7 +234,7 @@ def main() -> None:
             ["git", "rev-parse", "HEAD^{commit}"], text=True
         ).strip()
         tag = f"tokemizer-build-{int(os.environ['GITHUB_RUN_ID'])}-{int(os.environ['GITHUB_RUN_ATTEMPT'])}"
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not all(
+        if not STABLE_VERSION.fullmatch(version) or not all(
             re.fullmatch(r"[a-f0-9]{40}", v) for v in (revision, args.public_revision)
         ):
             raise ValueError("Expected immutable public and private release revisions.")
@@ -250,6 +282,12 @@ def main() -> None:
             ):
                 api(f"releases/{int(item['id'])}", method="DELETE")
         api(f"releases/{args.draft}", method="DELETE")
+    elif args.command == "publish-registries":
+        if not STABLE_VERSION.fullmatch(args.version):
+            parser.error("Expected a stable release version.")
+        dispatch(
+            "agent-registry.yml", {"release_tag": f"tokemizer-agent-v{args.version}"}
+        )
     elif args.command == "submit":
         submit(args.draft, args.component, args.directory)
     else:
@@ -303,4 +341,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from None

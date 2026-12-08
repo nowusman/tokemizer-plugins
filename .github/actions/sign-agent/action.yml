@@ -6,6 +6,16 @@ runs:
   using: composite
   steps:
     - if: runner.os == 'Windows'
+      name: Check Azure signing settings
+      shell: bash
+      run: |
+        for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_SIGNING_ENDPOINT AZURE_SIGNING_ACCOUNT AZURE_SIGNING_PROFILE; do
+          if [[ -z "${!name}" ]]; then
+            echo "::error::Set $name in the public repository's Actions variables."
+            exit 1
+          fi
+        done
+    - if: runner.os == 'Windows'
       uses: azure/login@v2
       with:
         client-id: ${{ env.AZURE_CLIENT_ID }}
@@ -40,6 +50,12 @@ runs:
         SIGN_DIRECTORY: ${{ inputs.directory }}
       run: |
         set -euo pipefail
+        for name in APPLE_DEVELOPER_ID_P12 APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_APP_PASSWORD APPLE_TEAM_ID; do
+          if [[ -z "${!name:-}" ]]; then
+            echo "::error::Set $name in the public repository's Actions settings."
+            exit 1
+          fi
+        done
         keys=$(mktemp -d)
         keychain="$keys/signing.keychain-db"
         password=$(openssl rand -hex 24)
@@ -63,7 +79,12 @@ runs:
         ditto -c -k --keepParent "$SIGN_DIRECTORY" "$keys/notarize.zip"
         xcrun notarytool submit "$keys/notarize.zip" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" \
           --team-id "$APPLE_TEAM_ID" --wait --output-format json > "$keys/notarization.json"
-        python -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["id"],r["status"]); sys.exit(r["status"]!="Accepted")' "$keys/notarization.json"
+        read -r submission status < <(python -c 'import json,sys; r=json.load(open(sys.argv[1])); print(r["id"], r["status"])' "$keys/notarization.json")
+        echo "$submission $status"
+        if [[ "$status" != Accepted ]]; then
+          xcrun notarytool log "$submission" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+          exit 1
+        fi
         while IFS= read -r -d '' app; do
           codesign --verify --deep --strict "$app"
           xcrun stapler staple "$app"
