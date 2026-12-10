@@ -1,0 +1,17 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "tokemizer",
+  "displayName": "Tokemizer",
+  "version": "0.2.5",
+  "description": "Prepare text and recover exact context from authorized sources.",
+  "logo": "assets/icon.png",
+  "suggestedPrompts": [
+    "Open Tokemizer Paste"
+  ],
+  "author": {
+    "name": "Tokemizer",
+    "url": "https://www.tokemizer.com"
+  },
+  "homepage": "https://www.tokemizer.com",
+  "repository": "https://github.com/nowusman/tokemizer-plugins"
+}
