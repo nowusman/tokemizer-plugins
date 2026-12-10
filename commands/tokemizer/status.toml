@@ -1,0 +1,2 @@
+description = "Tokemizer status"
+prompt = "Use the tokemizer tool with action status. Report its result. If user confirmation is needed, leave the decision to the user."
