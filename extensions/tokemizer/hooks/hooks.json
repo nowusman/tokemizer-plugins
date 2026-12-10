@@ -1,0 +1,32 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "id": "tokemizer-workspace-read",
+        "matcher": "^Read$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)\" && (node \"${JUNIE_EXTENSION_ROOT}/dist/hook.mjs\" junie || echo {}) || echo {}",
+            "timeout": 6,
+            "strictJsonOutput": true
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "id": "tokemizer-startup",
+        "matcher": "^startup$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node -e \"process.exit(Number(process.versions.node.split('.')[0]) >= 20 ? 0 : 1)\" && (node \"${JUNIE_EXTENSION_ROOT}/dist/hook.mjs\" junie session || echo {}) || (cd /d \"${JUNIE_EXTENSION_ROOT}\" && type \"hooks\\node-missing.json\") || /bin/cat \"${JUNIE_EXTENSION_ROOT}/hooks/node-missing.json\"",
+            "timeout": 6,
+            "strictJsonOutput": true
+          }
+        ]
+      }
+    ]
+  }
+}

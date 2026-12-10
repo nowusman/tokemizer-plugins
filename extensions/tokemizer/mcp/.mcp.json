@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "tokemizer": {
+      "command": "node",
+      "args": [
+        "${JUNIE_EXTENSION_ROOT}/dist/mcp.mjs",
+        "junie"
+      ]
+    }
+  }
+}

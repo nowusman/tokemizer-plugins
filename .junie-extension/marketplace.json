@@ -1,0 +1,14 @@
+{
+  "name": "tokemizer",
+  "owner": {
+    "name": "Tokemizer"
+  },
+  "extensions": [
+    {
+      "name": "tokemizer",
+      "source": "./extensions/tokemizer",
+      "version": "0.2.5",
+      "description": "Prepare eligible reads and use approved workspace tools."
+    }
+  ]
+}

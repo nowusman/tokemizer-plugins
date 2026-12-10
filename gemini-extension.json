@@ -1,0 +1,15 @@
+{
+  "name": "tokemizer",
+  "version": "0.2.5",
+  "description": "Prepare approved context and recover exact source lines.",
+  "mcpServers": {
+    "tokemizer": {
+      "command": "node",
+      "args": [
+        "${extensionPath}/dist/mcp.mjs",
+        "gemini-cli"
+      ]
+    }
+  },
+  "contextFileName": "GEMINI.md"
+}

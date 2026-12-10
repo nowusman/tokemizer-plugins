@@ -1,0 +1,1 @@
+Use the Tokemizer tool for sign-in, workspace controls and status. On/off and revoke refer only to the current approved workspace. Use exact source ranges before editing. Do not attempt to approve a workspace on the user's behalf.

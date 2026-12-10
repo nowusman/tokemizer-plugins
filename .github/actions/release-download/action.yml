@@ -4,10 +4,6 @@ inputs:
   release-tag: { required: true, description: Published Tokemizer integration tag }
   keys: { required: false, default: "", description: Space-separated catalog keys }
   destination: { required: false, default: dist, description: Output directory }
-outputs:
-  version: { description: Verified release version, value: "${{ steps.download.outputs.version }}" }
-  registry: { description: Release contains an MCP Registry manifest, value: "${{ steps.download.outputs.registry }}" }
-  stores: { description: Release contains editor and browser store assets, value: "${{ steps.download.outputs.stores }}" }
 runs:
   using: composite
   steps:
@@ -38,8 +34,6 @@ runs:
         verify_file catalog.json "$directory/SHA256SUMS"
         version=${TAG#tokemizer-agent-v}
         jq -e --arg version "$version" '.version == $version' "$directory/catalog.json" >/dev/null
-        printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
-        jq -r '.assets | "registry=\(has("registry"))", "stores=\(has("paste_chrome_store") and has("vscode_win32_x64"))"' "$directory/catalog.json" >> "$GITHUB_OUTPUT"
         for key in $KEYS; do
           file=$(jq -er --arg key "$key" '.assets[$key] | select(test("^[A-Za-z0-9][A-Za-z0-9_.-]+$"))' "$directory/catalog.json")
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$directory" --pattern "$file"

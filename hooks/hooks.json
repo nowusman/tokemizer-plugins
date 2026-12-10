@@ -1,10 +1,41 @@
 {
   "hooks": {
-    "postToolUse": [
+    "BeforeTool": [
       {
-        "matcher": "^MCP:",
-        "command": "python -I -B ./hooks/run.py",
-        "timeout": 6
+        "matcher": "^mcp_tokemizer_expand_context$",
+        "hooks": [
+          {
+            "name": "tokemizer-shell-recovery",
+            "type": "command",
+            "command": "node \"${extensionPath}/dist/hook.mjs\" gemini-cli",
+            "timeout": 6000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "^(run_shell_command|read_file)$",
+        "hooks": [
+          {
+            "name": "tokemizer-preparation",
+            "type": "command",
+            "command": "node \"${extensionPath}/dist/hook.mjs\" gemini-cli",
+            "timeout": 6000
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "tokemizer-status",
+            "type": "command",
+            "command": "node \"${extensionPath}/dist/hook.mjs\" gemini-cli session",
+            "timeout": 6000
+          }
+        ]
       }
     ]
   }

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "tokemizer",
+  "version": "0.2.5",
+  "description": "Recover exact context from approved Tokemizer sources.",
+  "author": {
+    "name": "Tokemizer",
+    "url": "https://www.tokemizer.com"
+  },
+  "repository": "https://github.com/nowusman/tokemizer-plugins"
+}

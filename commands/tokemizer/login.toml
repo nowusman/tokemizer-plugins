@@ -1,0 +1,2 @@
+description = "Tokemizer login"
+prompt = "Use the tokemizer tool with action sign_in. Report its result. If user confirmation is needed, leave the decision to the user."

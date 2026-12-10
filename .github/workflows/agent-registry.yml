@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Tokemizer. All rights reserved.
-name: Publish Tokemizer stores and registry packages
+name: Publish Tokemizer registry packages
+run-name: ${{ inputs.release_tag }}
 
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
@@ -13,22 +12,17 @@ on:
 
 permissions: {}
 env:
-  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+  RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
   attest:
-    if: github.repository == 'nowusman/tokemizer-plugins' && (startsWith(github.event.release.tag_name, 'tokemizer-agent-v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    if: github.repository == 'nowusman/tokemizer-plugins' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions: { contents: read, id-token: write, attestations: write }
-    outputs:
-      version: ${{ steps.release.outputs.version }}
-      registry: ${{ steps.release.outputs.registry }}
-      stores: ${{ steps.release.outputs.stores }}
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
-      - id: release
-        uses: ./.github/actions/release-download
+      - uses: ./.github/actions/release-download
         with: { release-tag: "${{ env.RELEASE_TAG }}" }
       - name: Attest every published file including the checksum manifest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -41,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [tokemizer-sdk, "@tokemizer/sdk", "@tokemizer/opencode"]
+        package: [tokemizer-sdk, "@tokemizer/sdk", "@tokemizer/opencode", "@tokemizer/mcp"]
     concurrency:
       group: agent-registry-${{ matrix.package }}
       queue: max
@@ -58,7 +52,7 @@ jobs:
       - uses: ./.github/actions/release-download
         with:
           release-tag: ${{ env.RELEASE_TAG }}
-          keys: ${{ matrix.package == 'tokemizer-sdk' && 'python python_source' || matrix.package == '@tokemizer/sdk' && 'typescript' || 'opencode' }}
+          keys: ${{ matrix.package == 'tokemizer-sdk' && 'python python_source' || matrix.package == '@tokemizer/sdk' && 'typescript' || matrix.package == '@tokemizer/mcp' && 'mcp' || 'opencode' }}
       - name: Check reviewed files against the public registry
         id: registry
         env:
@@ -113,7 +107,6 @@ jobs:
 
   mcp-registry:
     needs: attest
-    if: needs.attest.outputs.registry == 'true'
     runs-on: ubuntu-latest
     permissions: { contents: read }
     concurrency: { group: agent-mcp-registry, queue: max, cancel-in-progress: false }
@@ -151,190 +144,3 @@ jobs:
             if [[ "$attempt" -lt 5 ]]; then sleep 4; fi
           done
           exit 1
-
-  publish-vsix:
-    needs: attest
-    if: needs.attest.outputs.stores == 'true'
-    strategy:
-      fail-fast: false
-      matrix: { store: [vscode, open-vsx] }
-    concurrency: { group: "tokemizer-vsix-${{ matrix.store }}", queue: max, cancel-in-progress: false }
-    runs-on: ubuntu-latest
-    permissions: { contents: read, id-token: write }
-    steps:
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false }
-      - uses: ./.github/actions/release-download
-        with:
-          release-tag: ${{ env.RELEASE_TAG }}
-          keys: vscode_win32_x64 vscode_win32_arm64 vscode_darwin_arm64 vscode_darwin_x64 vscode_linux_x64 vscode_linux_arm64
-      - uses: actions/setup-node@v6
-        with: { node-version: "26.14.0", package-manager-cache: false }
-      - name: Publish and verify each reviewed platform extension
-        env:
-          OVSX_PAT: ${{ matrix.store == 'open-vsx' && secrets.OVSX_PAT || '' }}
-          STORE: ${{ matrix.store }}
-          VERSION: ${{ needs.attest.outputs.version }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          candidates=(dist/tokemizer-"$VERSION"-*.vsix)
-          test "${#candidates[@]}" -eq 6
-          reviewed() { awk -v name="$1" '$2 == name {print $1; found++} END {exit found != 1}' "$RUNNER_TEMP/tokemizer-release/SHA256SUMS"; }
-          published="$RUNNER_TEMP/published.vsix"
-          for vsix in "${candidates[@]}"; do
-            target=${vsix##*/tokemizer-$VERSION-}; target=${target%.vsix}
-            native=${target/win32/windows}; native=${native/darwin/macos}
-            embedded=$(unzip -p "$vsix" extension/bin/runtime.tar.gz | sha256sum); test "${embedded%% *}" = "$(reviewed "tokemizer-$VERSION-$native.tar.gz")"
-            unzip -p "$vsix" extension/package.json | jq -e --arg v "$VERSION" '.publisher == "tokemizer" and .name == "tokemizer" and .version == $v' >/dev/null
-            api="https://marketplace.visualstudio.com/_apis/public/gallery/publishers/tokemizer/vsextensions/tokemizer/$VERSION/vspackage?targetPlatform=$target"
-            if [[ "$STORE" == open-vsx ]]; then api="https://open-vsx.org/api/tokemizer/tokemizer/$target/$VERSION"; fi
-            status=$(curl -sSL --compressed --max-time 30 -o "$published" -w '%{http_code}' "$api")
-            case "$status" in
-              200) ;;
-              404) if [[ "$STORE" == vscode ]]; then npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "$vsix"
-                   else npx --yes ovsx@1.4.0 publish "$vsix" --pat "${OVSX_PAT:?Configure the Open VSX publisher token}"; fi ;;
-              *) echo "$STORE returned HTTP $status for $target." >&2; exit 1 ;;
-            esac
-            download="$api"
-            if [[ "$STORE" == open-vsx ]]; then
-              download=$(curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --max-time 30 "$api" | jq -er '.files.download')
-            fi
-            curl -fsSL --compressed --max-time 30 --retry 5 --retry-all-errors -o "$published" "$download"
-            printf '%s  %s\n' "$(reviewed "${vsix##*/}")" "$published" | sha256sum --strict --check
-          done
-
-  chrome-web-store:
-    needs: attest
-    if: needs.attest.outputs.stores == 'true'
-    runs-on: ubuntu-latest
-    concurrency: { group: tokemizer-chrome-web-store, queue: max, cancel-in-progress: false }
-    permissions: { contents: read, id-token: write }
-    steps:
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false }
-      - uses: ./.github/actions/release-download
-        with: { release-tag: "${{ env.RELEASE_TAG }}", keys: paste_chrome_store }
-      - uses: google-github-actions/auth@v3
-        id: auth
-        with:
-          workload_identity_provider: ${{ vars.CHROME_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.CHROME_SERVICE_ACCOUNT }}
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
-          create_credentials_file: false
-      - name: Submit the released Chrome extension
-        env:
-          VERSION: ${{ needs.attest.outputs.version }}
-          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
-          PUBLISHER: ${{ vars.CHROME_PUBLISHER_ID }}
-          EXTENSION: ${{ vars.CHROME_EXTENSION_ID }}
-        run: |
-          set -euo pipefail
-          test -n "$PUBLISHER"
-          [[ "$EXTENSION" =~ ^[a-p]{32}$ ]]
-          archive="dist/tokemizer-paste-chrome-store-$VERSION.zip"
-          unzip -p "$archive" manifest.json | jq -e --arg v "$VERSION" '.version == $v and (has("key") | not)'
-          host=https://chromewebstore.googleapis.com
-          item="v2/publishers/$PUBLISHER/items/$EXTENSION"
-          api() { curl --fail-with-body --silent --show-error --max-time 60 -H "Authorization: Bearer $ACCESS_TOKEN" "$@"; }
-          status=$(api "$host/$item:fetchStatus")
-          if jq -e --arg v "$VERSION" 'any([.publishedItemRevisionStatus, .submittedItemRevisionStatus][]? |
-            select(.state == "PUBLISHED" or .state == "PENDING_REVIEW") | .distributionChannels[]?.crxVersion | select(type == "string");
-            (split(".") | map(tonumber)) >= ($v | split(".") | map(tonumber)))' <<< "$status" >/dev/null; then
-            echo "Chrome already has this version or a newer submission."; exit 0
-          fi
-          upload=$(api -X POST -H 'Content-Type: application/zip' -T "$archive" "$host/upload/$item:upload")
-          state=$(jq -er '.uploadState' <<< "$upload")
-          for attempt in {1..24}; do
-            [[ "$state" == IN_PROGRESS ]] || break
-            sleep 5
-            state=$(api "$host/$item:fetchStatus" | jq -er '.lastAsyncUploadState')
-          done
-          test "$state" = SUCCEEDED
-          api -X POST -H 'Content-Type: application/json' --data '{"publishType":"DEFAULT_PUBLISH"}' "$host/$item:publish" |
-            jq -e 'select(.state == "PENDING_REVIEW" or .state == "PUBLISHED") | .state'
-
-  edge-addons:
-    needs: attest
-    if: needs.attest.outputs.stores == 'true'
-    runs-on: ubuntu-latest
-    permissions: { contents: read }
-    concurrency: { group: tokemizer-edge-addons, queue: max, cancel-in-progress: false }
-    steps:
-      - uses: actions/checkout@v5
-        with: { persist-credentials: false }
-      - uses: ./.github/actions/release-download
-        with: { release-tag: "${{ env.RELEASE_TAG }}", keys: paste_chrome_store }
-      - id: receipt
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/tokemizer-edge-submission
-          key: edge-submission-${{ vars.EDGE_PRODUCT_ID }}-${{ needs.attest.outputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: edge-submission-${{ vars.EDGE_PRODUCT_ID }}-${{ needs.attest.outputs.version }}-
-      - name: Submit the released browser package to Edge Add-ons
-        id: submit
-        env:
-          VERSION: ${{ needs.attest.outputs.version }}
-          PRODUCT: ${{ vars.EDGE_PRODUCT_ID }}
-          EXTENSION: ${{ vars.EDGE_EXTENSION_ID }}
-          CLIENT_ID: ${{ vars.EDGE_CLIENT_ID }}
-          API_KEY: ${{ secrets.EDGE_API_KEY }}
-        run: |
-          set -euo pipefail
-          [[ "$PRODUCT" =~ ^[A-Za-z0-9-]+$ && "$EXTENSION" =~ ^[a-p]{32}$ ]]
-          archive="$GITHUB_WORKSPACE/dist/tokemizer-paste-chrome-store-$VERSION.zip"
-          cd "$RUNNER_TEMP"
-          store="https://microsoftedge.microsoft.com/addons/getproductdetailsbycrxid/$EXTENSION"
-          http=$(curl -sS --max-time 30 --retry 3 -o edge-product.json -w '%{http_code}' "$store")
-          if [[ "$http" == 200 ]]; then
-            published=$(jq -er --arg id "$EXTENSION" 'select(.crxId == $id) | .version' edge-product.json)
-            if [[ "$(printf '%s\n' "$VERSION" "$published" | sort -V | tail -1)" == "$published" ]]; then
-              echo "Edge Add-ons serves $published." >> "$GITHUB_STEP_SUMMARY"; exit 0
-            fi
-          else
-            test "$http" = 404
-          fi
-          : "${CLIENT_ID:?Configure EDGE_CLIENT_ID}" "${API_KEY:?Configure EDGE_API_KEY}"
-          endpoint="https://api.addons.microsoftedge.microsoft.com/v1/products/$PRODUCT/submissions"
-          api() { curl --fail-with-body -sS --max-time 90 -H "Authorization: ApiKey $API_KEY" -H "X-ClientID: $CLIENT_ID" "$@"; }
-          state() { api --retry 3 "$1/operations/$2" | jq -er '.status'; }
-          if [[ -s tokemizer-edge-submission ]]; then
-            operation=$(cat tokemizer-edge-submission)
-            [[ "$operation" =~ ^[A-Za-z0-9_-]+$ ]]
-            case "$(state "$endpoint" "$operation")" in
-              InProgress|Succeeded) echo "Edge submission $operation is already accepted." >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
-              Failed) ;;
-              *) exit 1 ;;
-            esac
-          fi
-          unzip -p "$archive" manifest.json | jq -e --arg v "$VERSION" '.version == $v and (has("key") | not)'
-          submit() {
-            local response location id
-            response=$(api -X POST -o /dev/null -w '%{http_code} %header{location}' "$@") || return
-            [[ "$response" == '202 '* ]] || { echo "Edge did not accept the request (HTTP ${response%% *})." >&2; return 1; }
-            location=${response#* }
-            id=${location##*/}
-            [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Edge did not return a valid operation ID." >&2; return 1; }
-            printf '%s' "$id"
-          }
-          upload=$(submit -H 'Content-Type: application/zip' --data-binary "@$archive" "$endpoint/draft/package")
-          for attempt in {1..40}; do
-            status=$(state "$endpoint/draft/package" "$upload")
-            [[ "$status" == InProgress ]] || break
-            sleep 5
-          done
-          test "$status" = Succeeded
-          operation=$(submit -H 'Content-Type: application/json' --data "{\"notes\":\"Tokemizer $VERSION\"}" "$endpoint")
-          printf '%s' "$operation" > tokemizer-edge-submission
-          echo "received=true" >> "$GITHUB_OUTPUT"
-          case "$(state "$endpoint" "$operation")" in
-            InProgress|Succeeded) echo "Microsoft accepted Edge submission $operation for $VERSION." >> "$GITHUB_STEP_SUMMARY" ;;
-            *) exit 1 ;;
-          esac
-      - name: Save the accepted Edge submission for retries
-        if: always() && steps.submit.outputs.received == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/tokemizer-edge-submission
-          key: ${{ steps.receipt.outputs.cache-primary-key }}
