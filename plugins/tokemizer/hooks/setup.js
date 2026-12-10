@@ -1,9 +1,8 @@
 import { classifyItem, commitFailure, decideDelivery } from "./shared/delivery.js";
 import { localLogProfile, prepareLocalLog, sufficientLocalSaving } from "./shared/reduce.js";
 import { createToolRegistry } from "./shared/tools.js";
-import { modSession, verifySource, uid, sha, ORIGIN } from "./session.js";
+import { uid, sha, ORIGIN } from "./session.js";
 import { clearBashRecovery, latestBashHandle, recoverBash } from "./recovery.js";
-export { normalized } from "./private-store.js";
 export const WINDOWS_PATH = /^(?:[a-z]:[/\\]|\\\\[^\\]|\/\/[^/])/iu;
 export async function within(p, end) { let timer; try {
     return await Promise.race([p, new Promise((_, no) => { timer = setTimeout(() => no(Error("Timed out")), Math.max(0, end - Date.now())); })]);
@@ -11,10 +10,10 @@ export async function within(p, end) { let timer; try {
 finally {
     clearTimeout(timer);
 } }
-export async function workspaceApproval($, expires = Date.now() + 3000, includeUsage = false) {
+export async function workspaceApproval(openSession, expires = Date.now() + 3000, includeUsage = false) {
     try {
         return await within((async () => {
-            const s = await modSession($), key = await s.identity(), r = key ? await s.approvals.status(s.cwd) : null;
+            const s = await openSession(), key = await s.identity(), r = key ? await s.approvals.status(s.cwd) : null;
             return { signed_in: !!key, workspace: !r ? "off" : r.paused ? "paused" : "approved", strict: r?.strict ?? false, inputs: r?.inputs ?? [], credential_id: key || undefined, approval_generation: r ? JSON.stringify(r) : undefined,
                 today_saved_tokens: includeUsage && key ? (await s.access(expires, undefined, true)).info.savedToday : null };
         })(), expires);
@@ -23,15 +22,15 @@ export async function workspaceApproval($, expires = Date.now() + 3000, includeU
         return;
     }
 }
-export async function command($, action, signal) { return (await modSession($)).cmd(action, signal); }
-export function registry($) {
-    return createToolRegistry({ status: async () => (await modSession($)).status(), controls: { signIn: s => command($, "login", s), requestApproval: s => command($, "on", s), pause: async (s) => { const result = await command($, "off", s); clearBashRecovery(); return result; }, revoke: async (s) => { const result = await command($, "revoke", s); clearBashRecovery(); return result; } },
+export async function command(openSession, action, signal) { return (await openSession()).cmd(action, signal); }
+export function registry(openSession) {
+    return createToolRegistry({ status: async () => (await openSession()).status(), controls: { signIn: s => command(openSession, "login", s), requestApproval: s => command(openSession, "on", s), pause: async (s) => { const result = await command(openSession, "off", s); clearBashRecovery(); return result; }, revoke: async (s) => { const result = await command(openSession, "revoke", s); clearBashRecovery(); return result; } },
         expand: async (args, signal) => {
-            const s = await modSession($);
+            const s = await openSession();
             if (!(await s.approvals.isAllowed(s.cwd, "recovery")))
                 throw Error("Workspace recovery is not approved.");
             const latest = typeof args.handle === "string" && /^latest-bash-(stdout|stderr|error)$/u.exec(args.handle);
-            const handle = latest ? latestBashHandle(await $.session.id(), await s.identity(), s.cwd, latest[1], Date.now()) : args.handle;
+            const handle = latest ? latestBashHandle(await s.sessionId(), await s.identity(), s.cwd, latest[1], Date.now()) : args.handle;
             if (latest && !handle)
                 throw Error("Tokemizer recovery unavailable.");
             if (typeof handle === "string" && handle.startsWith("cc:"))
@@ -39,7 +38,7 @@ export function registry($) {
                     const current = async () => {
                         const approval = await s.approvals.status(s.cwd);
                         return !signal?.aborted &&
-                            ref.cwd === s.cwd && ref.session === await $.session.id() && ref.key === await s.identity() &&
+                            ref.cwd === s.cwd && ref.session === await s.sessionId() && ref.key === await s.identity() &&
                             !!approval && !approval.paused && approval.inputs.includes("recovery") && JSON.stringify(approval) === ref.approval;
                     };
                     if (!await current())
@@ -57,7 +56,7 @@ export function registry($) {
         } });
 }
 const skip = new Map();
-export async function prepareItem($, { input, text, signal, approval, file, expires, capability, callId, operationId = uid(), explicit = false, onDenied = () => { }, retry = {} }) {
+export async function prepareItem(openSession, { input, text, signal, approval, file, expires, capability, callId, operationId = uid(), explicit = false, onDenied = () => { }, retry = {} }) {
     const strict = !!approval?.strict;
     let original = true, outcome = { kind: "not_attempted" }, why = "error", active = true;
     let recovery;
@@ -73,12 +72,12 @@ export async function prepareItem($, { input, text, signal, approval, file, expi
                 return;
             item = "eligible";
         }
-        const sid = callId ? await $.session.id() : undefined;
-        if (sid)
-            operationId = await sha(JSON.stringify(["claude-code", sid, callId]));
-        const s = await modSession($), key = await s.identity();
+        const s = await openSession(), key = await s.identity();
         if (!key || approval && key !== approval.credential_id)
             return;
+        const sid = callId ? await s.sessionId() : undefined;
+        if (sid)
+            operationId = await sha(JSON.stringify(["claude-code", sid, callId]));
         async function current() {
             if (!live() || await s.identity() !== key)
                 return false;
@@ -90,7 +89,7 @@ export async function prepareItem($, { input, text, signal, approval, file, expi
         }
         if (!await current())
             return;
-        if (file !== undefined && !await verifySource($, s.cwd, file, text, input !== "skill", current)) {
+        if (file !== undefined && !await s.verifySource(file, text, input !== "skill", current)) {
             item = "out_of_scope";
             return;
         }
@@ -186,8 +185,8 @@ export async function prepareItem($, { input, text, signal, approval, file, expi
     }
     return decision();
 }
-export async function checkCopy($, key, copy, capability, signal) {
-    const s = await modSession($);
+export async function checkCopy(openSession, key, copy, capability, signal) {
+    const s = await openSession();
     if (!key || !copy || signal.aborted || await s.identity() !== key)
         return false;
     const a = await s.access(Date.now() + 8000, capability, true);

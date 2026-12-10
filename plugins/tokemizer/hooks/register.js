@@ -1,8 +1,9 @@
 import "./web.js";
 import { rememberBash, clearBashRecovery } from "./recovery.js";
-import { uid } from "./session.js";
-import { activePasteSurface, holdsPasteOriginal, openPaste, renderPaste, resetPaste, restoreVSCodeDraft } from "./paste.js";
-import { normalized, command, prepareItem, registry, WINDOWS_PATH, within, workspaceApproval } from "./setup.js";
+import { activePasteSurface, holdsPasteOriginal, renderPaste, resetPaste, restoreVSCodeDraft } from "./paste.js";
+import { normalized, privateStores } from "./private-store.js";
+import { createSession, ORIGIN, uid } from "./session.js";
+import { command, prepareItem, registry, WINDOWS_PATH, within, workspaceApproval } from "./setup.js";
 const WITHHELD = "Tokemizer could not prepare the Bash output. The command already ran. Do not rerun it automatically.";
 const WITHHELD_SKILL = { text: "Tokemizer could not prepare this skill or command. Ask the user to retry." };
 const WITHHELD_ATTACHMENT = "Tokemizer could not verify or prepare this file. Ask the user to attach it again.";
@@ -15,6 +16,7 @@ const MAX_DENIAL_CHARS = 4096;
 const MIN_AUTO_REMOTE_CHARS = 2_000;
 const MAX_BYTES = 200_000;
 const PREPARE_DEADLINE_MS = 3_000;
+const GIT_ENV = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
 // The `agent_capabilities.json` row the publisher pauses for each input.
 const CAPABILITY = {
     output: "claude-code-bash",
@@ -29,11 +31,144 @@ let offered = false;
 let saved = 0;
 let paused = false;
 let statusCredential;
+// Keep calls on Claude's event-scoped capability object here. Other modules
+// receive only the operations they need for the active item.
+async function checkGitEnvironment($) {
+    const overrides = await Promise.all([
+        $.env.get("GIT_DIR"), $.env.get("GIT_WORK_TREE"), $.env.get("GIT_COMMON_DIR"),
+        $.env.get("GIT_INDEX_FILE"), $.env.get("GIT_CONFIG_COUNT"),
+        $.env.get("GIT_CONFIG_GLOBAL"), $.env.get("GIT_CONFIG_SYSTEM"),
+    ]);
+    if (overrides.some(Boolean))
+        throw new Error("Tokemizer access changed.");
+}
+function workspaceAccess($) {
+    return {
+        exists: path => $.fs.exists(path),
+        stat: (path, options) => $.fs.stat(path, options),
+        readSource: async (path, length) => (await $.fs.read(path, { as: "bytes", length })).base64,
+        async repositoryInfo(cwd) {
+            await checkGitEnvironment($);
+            const common = await $.process.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, env: GIT_ENV, timeoutMs: 1800 });
+            const worktrees = await $.process.run(["git", "worktree", "list", "--porcelain", "-z"], { cwd, env: GIT_ENV, timeoutMs: 1800 });
+            return { common, worktrees };
+        },
+        async isIncluded(cwd, path) {
+            await checkGitEnvironment($);
+            const ignored = await $.process.run(["git", "check-ignore", "--no-index", "-z", "--stdin"], { cwd, env: GIT_ENV, timeoutMs: 1800, stdin: "./" + path + "\0" });
+            return ignored.exitCode === 1;
+        },
+    };
+}
+async function openPrivateStores($) {
+    const platform = (await $.session.info()).platform;
+    const windows = platform === "windows";
+    const base = windows ? await $.env.get("LOCALAPPDATA") : await $.env.get("HOME");
+    return privateStores({
+        exists: path => $.fs.exists(path),
+        stat: (path, options) => $.fs.stat(path, options),
+        read: path => $.fs.read(path),
+        write: (path, text, options) => $.fs.write(path, text, options),
+        rename: (from, to) => $.fs.rename(from, to),
+        remove: (path, options) => $.fs.remove(path, options),
+        userId: () => $.process.run(["/usr/bin/id", "-u"], { timeoutMs: 2000 }),
+        ownership: path => platform === "macos"
+            ? $.process.run(["/usr/bin/stat", "-f", "%u:%Lp", path], { timeoutMs: 2000 })
+            : $.process.run(["/usr/bin/stat", "-c", "%u:%a", path], { timeoutMs: 2000 }),
+        makeDirectory: path => $.process.run(["/bin/mkdir", "-p", "-m", "700", path], { timeoutMs: 2000 }),
+        chmod: (path, mode) => $.process.run(["/bin/chmod", mode, path], { timeoutMs: 2000 }),
+    }, windows, base);
+}
+// Only the endpoints used by sign-in, approval, preparation, and recovery can
+// receive requests. Every native call names its complete destination.
+function requestTokemizer($, route, method, headers, body) {
+    switch (method + " " + route) {
+        case "GET /api/mcp/agent/drafts":
+        case "POST /api/mcp/agent/drafts":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts", { method, headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "GET /api/mcp/agent/drafts?commit=true":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts?commit=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/mcp/agent/drafts/commit":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts/commit", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "GET /api/v1/optimize":
+        case "POST /api/v1/optimize":
+            return $.http.fetch("https://www.tokemizer.com/api/v1/optimize", { method, headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "GET /api/v1/optimize?commit=true":
+            return $.http.fetch("https://www.tokemizer.com/api/v1/optimize?commit=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/v1/optimize/commit":
+            return $.http.fetch("https://www.tokemizer.com/api/v1/optimize/commit", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/mcp/agent/oauth/device_authorization":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/oauth/device_authorization", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/mcp/agent/oauth/token":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/oauth/token", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/mcp/agent/oauth/disconnect":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/oauth/disconnect", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/mcp/agent/oauth/workspace_confirmation":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/oauth/workspace_confirmation", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/mcp/agent/oauth/workspace_confirmation/poll":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/oauth/workspace_confirmation/poll", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        case "POST /api/mcp/agent/native-tools/expand_context":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/native-tools/expand_context", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
+        default:
+            throw new Error("Tokemizer access changed.");
+    }
+}
+function tokemizerIO($) {
+    return {
+        now: Date.now,
+        notify: message => $.ui.toast(message),
+        async openUrl(link) {
+            if (new URL(link).origin !== ORIGIN)
+                throw new Error("Tokemizer access changed.");
+            $.ui.toast("Open to confirm: " + link, { timeoutMs: 120000 });
+        },
+        async fetch(url, init = {}) {
+            const parsed = new URL(String(url));
+            const method = init.method ?? "GET";
+            if (parsed.origin !== ORIGIN || parsed.username || parsed.password || parsed.hash)
+                throw new Error("Tokemizer access changed.");
+            const headers = Object.fromEntries(new Headers(init.headers).entries());
+            const body = init.body != null ? String(init.body) : undefined;
+            init.signal?.throwIfAborted();
+            const reply = await requestTokemizer($, parsed.pathname + parsed.search, method, headers, body);
+            if (reply.status >= 300 && reply.status < 400)
+                throw new Error("Tokemizer access changed.");
+            // The shared client consumes only these response fields.
+            return { ok: reply.ok, status: reply.status, headers: new Headers(reply.headers),
+                text: async () => reply.text, json: async () => JSON.parse(reply.text) };
+        },
+    };
+}
+function sessionFor($) {
+    return async () => createSession({
+        cwd: normalized(await $.session.cwd()),
+        io: tokemizerIO($),
+        workspace: workspaceAccess($),
+        files: await openPrivateStores($),
+        sessionId: () => $.session.id(),
+        ask: (message, options) => $.ui.ask(message, options),
+    });
+}
+function pasteHost($) {
+    return {
+        openSession: sessionFor($),
+        close: options => $.ui.close(options),
+        copy: options => $.ui.copy(options),
+        resolve: event => $.ui.resolve(event),
+        toast: message => $.ui.toast(message),
+        invalidate: () => $.ui.invalidate("ui.render"),
+        readDraft: () => $.prompt.read(),
+    };
+}
+async function openPaste($) {
+    const opened = await $.ui.open({ id: "tokemizer-paste", title: "Tokemizer Paste", focus: true, closeOnEscape: true, rows: 10 });
+    return opened.isPlaced ? {} : { text: "Open Tokemizer Paste in an interactive Claude Code session." };
+}
 function savedLine() {
     return saved && !paused ? `Tokemizer · ${saved.toLocaleString("en-US")} saved` : undefined;
 }
 async function refreshSaved($) {
-    const approval = await workspaceApproval($, undefined, true);
+    const approval = await workspaceApproval(sessionFor($), undefined, true);
     syncStatus(approval);
     saved = approval?.workspace === "approved" ? approval.today_saved_tokens ?? 0 : 0;
     $.ui.status(savedLine());
@@ -124,7 +259,7 @@ function replaceAttachmentBody(event, parts, body) {
 async function stillApprovedBash($, initial, signal, expires) {
     if (signal.aborted || Date.now() >= expires)
         return false;
-    const approval = await workspaceApproval($, expires);
+    const approval = await workspaceApproval(sessionFor($), expires);
     return !signal.aborted && Date.now() < expires && covers(approval, "output") &&
         approval.credential_id === initial.credential_id && approval.approval_generation === initial.approval_generation;
 }
@@ -148,7 +283,7 @@ async function folderName($) {
 }
 /** The approval when it covers `input`. The first use signed out or in an unapproved folder shows the next step once. */
 async function approvedFor($, input, expires = Date.now() + PREPARE_DEADLINE_MS) {
-    const approval = await workspaceApproval($, expires);
+    const approval = await workspaceApproval(sessionFor($), expires);
     const previous = savedLine();
     syncStatus(approval);
     if (approval && (!approval.signed_in || approval.workspace === "off") && !offered) {
@@ -161,11 +296,11 @@ async function approvedFor($, input, expires = Date.now() + PREPARE_DEADLINE_MS)
     return covers(approval, input) ? approval : undefined;
 }
 async function strictFor($, input) {
-    const approval = await workspaceApproval($);
+    const approval = await workspaceApproval(sessionFor($));
     return covers(approval, input) && approval.strict;
 }
 async function prepare($, input, text, signal, approval, showStatus = false, file, expires = Date.now() + PREPARE_DEADLINE_MS, callId) {
-    const prepared = await prepareItem($, { input, text, signal, approval, file, expires, callId, capability: CAPABILITY[input] });
+    const prepared = await prepareItem(sessionFor($), { input, text, signal, approval, file, expires, callId, capability: CAPABILITY[input] });
     if ("text" in prepared && prepared.text !== text)
         void refreshSaved($).catch(() => { });
     if ("reason" in prepared && (!prepared.original || approval.strict) && !signal.aborted && input !== "prompt" && !noticed.has("held")) {
@@ -188,7 +323,7 @@ async function callTokemizerTool($, name, args, signal) {
         : ["handle", "contains", "start_line", "end_line", "start_column", "end_column", "source_version"];
     const input = Object.fromEntries(fields.filter(key => args[key] !== undefined).map(key => [key, args[key]]));
     try {
-        return { result: await registry($).call(name, input, signal) };
+        return { result: await registry(sessionFor($)).call(name, input, signal) };
     }
     catch {
         return { deny: "Tokemizer could not complete this action." };
@@ -198,7 +333,7 @@ export function register(on) {
     on("session.start", async ($, event, next) => {
         holdsPasteOriginal("");
         await $.command.register({ name: "tokemizer", description: "Tokemizer status, on, on all, off, revoke, login, logout or paste" });
-        for (const t of await registry($).list())
+        for (const t of await registry(sessionFor($)).list())
             await $.tool.register(t);
         return next(event);
     });
@@ -210,10 +345,10 @@ export function register(on) {
         const action = tokemizerCommand.args.trim().replace(/\s+/gu, " ");
         if (action === "paste")
             return openPaste($);
-        const text = await command($, action, continueClaudeCommand.signal);
+        const text = await command(sessionFor($), action, continueClaudeCommand.signal);
         if (action === "logout" || action === "off" || action === "revoke")
             clearBashRecovery();
-        syncStatus(await workspaceApproval($));
+        syncStatus(await workspaceApproval(sessionFor($)));
         $.ui.status(savedLine());
         return { text };
     }).catch(() => ({ text: "Tokemizer could not finish. Try again." }));
@@ -221,7 +356,7 @@ export function register(on) {
         resetPaste();
         return next(event);
     });
-    on("ui.render", { component: "Pane" }, ($, event, next) => event.requestId === "tokemizer-paste" ? renderPaste($, event) : next(event));
+    on("ui.render", { component: "Pane" }, ($, event, next) => event.requestId === "tokemizer-paste" ? renderPaste(pasteHost($), event) : next(event));
     on("prompt.edit", async ($, event, next) => {
         const edited = await next(event);
         holdsPasteOriginal(edited.text);
