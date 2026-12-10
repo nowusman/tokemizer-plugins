@@ -13,6 +13,7 @@ on:
 permissions: {}
 env:
   RELEASE_TAG: ${{ inputs.release_tag }}
+  REGISTRY_DIST: registry-dist
 
 jobs:
   attest:
@@ -53,18 +54,19 @@ jobs:
         with:
           release-tag: ${{ env.RELEASE_TAG }}
           keys: ${{ matrix.package == 'tokemizer-sdk' && 'python python_source' || matrix.package == '@tokemizer/sdk' && 'typescript' || matrix.package == '@tokemizer/mcp' && 'mcp' || 'opencode' }}
+          destination: ${{ env.REGISTRY_DIST }}
       - name: Check reviewed files against the public registry
         id: registry
         env:
           PACKAGE: ${{ matrix.package }}
         run: |
           set -euo pipefail
-          complete=$(python3 .github/agent_registry.py "$PACKAGE" dist "$GITHUB_REPOSITORY")
+          complete=$(python3 .github/agent_registry.py "$PACKAGE" "$REGISTRY_DIST" "$GITHUB_REPOSITORY")
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - if: matrix.package == 'tokemizer-sdk' && steps.registry.outputs.complete != 'true'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
-          packages-dir: dist/
+          packages-dir: ${{ env.REGISTRY_DIST }}/
           skip-existing: true
       - if: startsWith(matrix.package, '@tokemizer/') && steps.registry.outputs.complete != 'true'
         uses: actions/setup-node@v6
@@ -78,7 +80,7 @@ jobs:
           PACKAGE: ${{ matrix.package }}
         run: |
           set -euo pipefail
-          tarball=(./dist/*.tgz)
+          tarball=("./$REGISTRY_DIST/"*.tgz)
           version=${RELEASE_TAG#tokemizer-agent-v}
           tag=latest
           status=$(curl -sS --retry 3 -o "$RUNNER_TEMP/npm-latest.json" -w '%{http_code}' "https://registry.npmjs.org/$PACKAGE/latest")
@@ -94,15 +96,20 @@ jobs:
           PACKAGE: ${{ matrix.package }}
         run: |
           set -euo pipefail
-          for attempt in {1..5}; do
-            complete=$(python3 .github/agent_registry.py "$PACKAGE" dist "$GITHUB_REPOSITORY")
+          # npm scans uploads before making them installable, which can take 15 minutes or more.
+          wait_seconds=1200
+          if [[ "$PACKAGE" == tokemizer-sdk ]]; then wait_seconds=60; fi
+          deadline=$((SECONDS + wait_seconds))
+          while true; do
+            complete=$(python3 .github/agent_registry.py "$PACKAGE" "$REGISTRY_DIST" "$GITHUB_REPOSITORY")
             if [ "$complete" = true ]; then
               echo "Verified public registry digests for $PACKAGE." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            if [ "$attempt" -lt 5 ]; then sleep 4; fi
+            if (( SECONDS >= deadline )); then break; fi
+            sleep 20
           done
-          echo "The reviewed files are not all visible in the public registry yet." >&2
+          echo "$PACKAGE for $RELEASE_TAG is still unavailable in the public registry after $wait_seconds seconds." >&2
           exit 1
 
   mcp-registry:
@@ -114,14 +121,14 @@ jobs:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - uses: ./.github/actions/release-download
-        with: { release-tag: "${{ env.RELEASE_TAG }}", keys: registry }
+        with: { release-tag: "${{ env.RELEASE_TAG }}", keys: registry, destination: "${{ env.REGISTRY_DIST }}" }
       - id: registry
         run: |
-          complete=$(python3 .github/agent_registry.py mcp dist "$GITHUB_REPOSITORY")
+          complete=$(python3 .github/agent_registry.py mcp "$REGISTRY_DIST" "$GITHUB_REPOSITORY")
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - name: Publish the hosted MCP server
         if: steps.registry.outputs.complete != 'true'
-        working-directory: dist
+        working-directory: ${{ env.REGISTRY_DIST }}
         env:
           MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
         run: |
@@ -140,7 +147,7 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in {1..5}; do
-            if [[ "$(python3 .github/agent_registry.py mcp dist "$GITHUB_REPOSITORY")" == true ]]; then exit 0; fi
+            if [[ "$(python3 .github/agent_registry.py mcp "$REGISTRY_DIST" "$GITHUB_REPOSITORY")" == true ]]; then exit 0; fi
             if [[ "$attempt" -lt 5 ]]; then sleep 4; fi
           done
           exit 1
