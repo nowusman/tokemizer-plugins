@@ -1,12 +1,29 @@
 {
   "version": 1,
   "hooks": {
+    "preMcpToolCall": [
+      {
+        "type": "command",
+        "bash": "if command -v node >/dev/null 2>&1; then node \"${PLUGIN_ROOT}/dist/hook.mjs\" copilot pre-mcp; fi",
+        "powershell": "if (Get-Command node -ErrorAction SilentlyContinue) { & node \"$env:PLUGIN_ROOT/dist/hook.mjs\" copilot pre-mcp }",
+        "matcher": "tokemizer/.+",
+        "timeoutSec": 3
+      }
+    ],
     "postToolUse": [
       {
         "type": "command",
-        "exec": "python",
-        "args": ["-I", "-B", "${PLUGIN_ROOT}/hooks/run.py", "copilot", "--hook"],
-        "matcher": "bash|powershell|view",
+        "bash": "node \"${PLUGIN_ROOT}/dist/hook.mjs\" copilot",
+        "powershell": "& node \"$env:PLUGIN_ROOT/dist/hook.mjs\" copilot",
+        "matcher": "^(bash|powershell|view)$",
+        "timeoutSec": 6
+      }
+    ],
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "if command -v node >/dev/null 2>&1; then node \"${PLUGIN_ROOT}/dist/hook.mjs\" copilot session; else printf '%s\\n' '{\"additionalContext\":\"Tokemizer needs Node.js 20+ for this tool. Everything else works as usual.\"}'; fi",
+        "powershell": "if (Get-Command node -ErrorAction SilentlyContinue) { & node \"$env:PLUGIN_ROOT/dist/hook.mjs\" copilot session } else { Write-Output '{\"additionalContext\":\"Tokemizer needs Node.js 20+ for this tool. Everything else works as usual.\"}' }",
         "timeoutSec": 6
       }
     ]

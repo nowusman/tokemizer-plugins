@@ -1,22 +1,9 @@
-# Tokemizer for agents
+# Tokemizer for Copilot CLI
 
-In VS Code with a supported Copilot harness, run `Chat: Install Plugin from Source` and select this folder. Authorize Tokemizer from MCP settings. In the Tokemizer extension, `Tokemizer: Set Up Workspace Tools` opens the same setup. For local tools, use the matching SDK wheel with its `mcp` extra and run `tokemizer-local-mcp --install vscode --root . --authorize-upload --authorize-workspace` in the approved workspace. Use your usual model with the skill and MCP tools. Select `/tokemizer:tokemizer-paste` in chat when the Paste card is enabled. The bundled tool-result hook uses the `tokemizer-copilot` launcher from the matching SDK wheel. Start it with `--authorize-upload` to opt in and add `--file` for each approved file.
+Add the publisher with `copilot plugin marketplace add nowusman/tokemizer-plugins#copilot`, then run `copilot plugin install tokemizer@tokemizer`. Node.js 20+ must be available to Copilot. Ask Tokemizer to sign in and confirm this workspace in your browser. The tools and eligible shell and whole-file hooks share that sign-in. With no approval, the hook leaves normal tool output untouched. If the host stops a hook it may deliver the original. In VS Code install the Tokemizer extension instead.
 
-Connect the Tokemizer account you use for your references. In your agent, use the remote MCP endpoint at https://www.tokemizer.com/api/mcp/agent. Get a sample or authorize a file on the [Integration page](https://www.tokemizer.com/dashboard/integration?app=vscode&try=sample). Copy the example question into the same agent. The Integration page lists available in-app Paste options for your host.
+## Exact shell recovery
 
-The server receives the task and source reference. It returns a compact view with optional exact-line retrieval. Use a Tokemizer source reference for local files. See [privacy](https://www.tokemizer.com/privacy) and [support](https://www.tokemizer.com/contact).
+After an eligible shell result is prepared, call `expand_context` with `handle: "cmd:list"`, then request exact lines using a returned handle. This works from the first eligible result; no advance tool call or workspace configuration is needed. Recovery uses the active Copilot session and workspace, lasts up to two minutes while the local MCP server is running, and is unavailable if recovery is not approved, the policy withholds the original, or the host does not send the required metadata.
 
-## Tokemizer repository tools
-
-Install this release's Python SDK wheel with its `mcp` extra in the environment where your agent runs. Set `TOKEMIZER_API_KEY` there. From the project root, replace `logs/build.log` with a relative path you authorize.
-
-```text
-tokemizer-local-mcp --install copilot --root . --authorize-upload --file logs/build.log
-```
-
-Reload the project and enable `tokemizer-local` if prompted. Ask Tokemizer to read an exact line range or prepare the authorized log. Use `--authorize-workspace` in place of `--file` to approve a searchable Git workspace. Repeat the install command to reuse the same configuration.
-
-```text
-tokemizer-local-mcp --uninstall copilot --root .
-```
-
+Verified on Copilot CLI 1.0.124 (Windows ARM64) with a local synthetic model and optimizer. The test replaced the first shell response before the next model request, recovered the original line only on request, and showed the correct approved workspace in status. An unapproved workspace made no Tokemizer requests; a redacted result exposed no recovery handle. Signed-in live service and other platforms are separate checks.
