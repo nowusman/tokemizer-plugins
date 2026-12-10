@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/dist/hook.mjs\" codex",
+            "commandWindows": "& node \"$env:PLUGIN_ROOT/dist/hook.mjs\" codex",
+            "timeout": 6
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v node >/dev/null 2>&1; then node \"${PLUGIN_ROOT}/dist/hook.mjs\" codex session; else printf '%s\\n' '{\"systemMessage\":\"Tokemizer needs Node.js 20+ for this tool. Everything else works as usual.\"}'; fi",
+            "commandWindows": "if (Get-Command node -ErrorAction SilentlyContinue) { & node \"$env:PLUGIN_ROOT/dist/hook.mjs\" codex session } else { Write-Output '{\"systemMessage\":\"Tokemizer needs Node.js 20+ for this tool. Everything else works as usual.\"}' }",
+            "timeout": 6
+          }
+        ]
+      }
+    ]
+  }
+}

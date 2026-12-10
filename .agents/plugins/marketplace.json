@@ -1,0 +1,21 @@
+{
+  "name": "tokemizer",
+  "interface": {
+    "displayName": "Tokemizer"
+  },
+  "plugins": [
+    {
+      "name": "tokemizer",
+      "source": {
+        "source": "local",
+        "path": "./plugins/tokemizer"
+      },
+      "description": "Prepare approved context and recover exact source lines.",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
