@@ -9,7 +9,7 @@
   },
   "repository": "https://github.com/nowusman/tokemizer-plugins",
   "homepage": "https://www.tokemizer.com",
-  "icon": "./icon.png",
+  "icon": "./.claude-plugin/icon.png",
   "privacyPolicyUrl": "https://www.tokemizer.com/privacy",
   "network": {
     "hosts": [
