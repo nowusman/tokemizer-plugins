@@ -1,11 +1,19 @@
 {
   "name": "tokemizer-context",
   "displayName": "Tokemizer",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Get compact context from authorized text files and recover exact source lines. Includes skills for context, setup, and Paste.",
-  "author": { "name": "Tokemizer", "url": "https://www.tokemizer.com" },
+  "author": {
+    "name": "Tokemizer",
+    "url": "https://www.tokemizer.com"
+  },
   "repository": "https://github.com/nowusman/tokemizer-plugins",
   "homepage": "https://www.tokemizer.com",
   "icon": "./.claude-plugin/icon.png",
-  "privacyPolicyUrl": "https://www.tokemizer.com/privacy"
+  "privacyPolicyUrl": "https://www.tokemizer.com/privacy",
+  "network": {
+    "hosts": [
+      "www.tokemizer.com"
+    ]
+  }
 }
