@@ -1,6 +1,6 @@
 # Tokemizer for Claude Code
 
-The 0.2.6 mod prepares eligible Bash output, whole-file reads and opted-in SDK prompts, project skills and file mentions inside Claude Code. The mod includes the tokenizer: no Tokemizer service, Python, Node installation or native runtime download is required.
+The 0.2.7 mod prepares eligible Bash output, whole-file reads and opted-in SDK prompts, project skills and file mentions inside Claude Code. The mod includes the tokenizer: no Tokemizer service, Python, Node installation or native runtime download is required.
 
 1. Install the **Tokemizer Context** Claude Code plugin from the channel listed on Tokemizer’s Integration page. Publication of a locally built candidate does not happen automatically.
 2. Run `/tokemizer login` and follow the Tokemizer verification link in Claude. Complete the code confirmation in your browser.

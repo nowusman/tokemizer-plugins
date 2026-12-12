@@ -8,7 +8,7 @@
       "name": "tokemizer-context",
       "source": "./plugins/tokemizer-context",
       "description": "Prepare Bash output, file reads, skills and prompts in approved workspaces before Claude Code sends them to the model.",
-      "version": "0.2.6"
+      "version": "0.2.7"
     }
   ],
   "description": "Prepare Bash output, file reads, skills and prompts in approved workspaces before Claude Code sends them to the model."
