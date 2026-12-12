@@ -22,7 +22,7 @@ var CHROME_DIAGNOSTIC_MIN_LINES = 12;
 var DEFAULT_INPUTS = ["output", "read", "recovery"];
 var REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error"];
 var contract = {
-  version: "0.2.5",
+  version: "0.2.6",
   constants: {
     MIN_AUTO_REMOTE_CHARS,
     MAX_BYTES,
@@ -684,6 +684,7 @@ function createAgentApi(io2, options) {
             releaseToken: data.release_token,
             originalAvailable: data.original_available,
             savedTokens: r.saved_tokens,
+            inputTokens: r.input_tokens,
             policyVersion: r.policy_version,
             sourceVersion: r.source_version,
             receiptOperation: r.operation_id
@@ -791,7 +792,7 @@ function createHostAuth(options) {
       throw fail2("connection unavailable");
     }
   }
-  const clientHeader = { "X-Tokemizer-Client": host2 + "/0.2.5" };
+  const clientHeader = { "X-Tokemizer-Client": `${host2}/${contract.version}` };
   const form = (path3, fields) => request(oauth + path3, {
     method: "POST",
     headers: { ...clientHeader, "Content-Type": "application/x-www-form-urlencoded" },
@@ -852,11 +853,13 @@ function createHostAuth(options) {
       const s = await read();
       return s ? { account: s.account, installationId: s.installation_id } : null;
     },
-    async signIn() {
+    async signIn(signal) {
+      signal?.throwIfAborted();
       const previous = await store.read(), installation_id = installId();
       const res = await form("/device_authorization", { scope: SCOPES, installation_id });
       if (!res.ok) throw fail2("device authorization unavailable");
       const d = await data(res);
+      signal?.throwIfAborted();
       if (!nonempty(d.device_code) || !nonempty(d.user_code) || !nonempty(d.verification_uri_complete) || !positive(d.expires_in) || d.interval !== void 0 && !positive(d.interval)) throw fail2("invalid device response");
       const url = new URL(d.verification_uri_complete);
       if (url.origin !== origin2 || url.username || url.password) throw fail2("unexpected verification site");
@@ -866,14 +869,17 @@ function createHostAuth(options) {
       await io2.openUrl(url.href);
       while (io2.now() + interval < expires) {
         await sleep(interval);
+        signal?.throwIfAborted();
         if (io2.now() >= expires) break;
         const r = await form("/token", { grant_type: DEVICE_GRANT, device_code: d.device_code, installation_id });
+        signal?.throwIfAborted();
         const reply = await data(r);
         if (r.ok) {
           const grant = rotated(reply, { client_id: client, origin: origin2, installation_id, account: "" }, io2.now());
           grant.account = await accountOf({ Authorization: "Bearer " + grant.access_token }, false);
           await store.locked(async () => {
             if (await store.read() !== previous) throw fail2("sign-in changed while approving; retry");
+            signal?.throwIfAborted();
             await store.write(JSON.stringify(grant));
           });
           return;
@@ -999,7 +1005,7 @@ function createWorkspaceApprovals(c) {
       redirect: "error",
       credentials: "omit",
       cache: "no-store",
-      headers: { Authorization: auth.headers.Authorization, "Content-Type": "application/json", "X-Tokemizer-Client": c.host + "/0.2.5" },
+      headers: { Authorization: auth.headers.Authorization, "Content-Type": "application/json", "X-Tokemizer-Client": `${c.host}/${contract.version}` },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(8e3)
     });
@@ -1081,16 +1087,37 @@ function createWorkspaceApprovals(c) {
   };
 }
 
-// src/workspace.ts
-var FILE_CAP = 2e6;
-var SCAN_CAP = 5e7;
-var OMIT = /^(?:\.git|\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.docker|\.env.*|\.npmrc|\.pypirc|\.netrc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519).*|credentials.*|secrets\..*|.*\.tfstate.*|.*\.tfvars|.*\.(?:pem|key|p12|pfx|jks|keystore|kdbx|ovpn)|\.venv|build|dist|node_modules|vendor|__pycache__)$/i;
+// src/workspace-path.ts
+var EXCLUDED_NAMES = /* @__PURE__ */ new Set([
+  ".git",
+  ".ssh",
+  ".gnupg",
+  ".aws",
+  ".azure",
+  ".kube",
+  ".docker",
+  ".npmrc",
+  ".pypirc",
+  ".netrc",
+  ".git-credentials",
+  ".venv",
+  "build",
+  "dist",
+  "node_modules",
+  "vendor",
+  "__pycache__"
+]);
+var EXCLUDED_PATTERN = /^(?:\.env.*|id_(?:rsa|dsa|ecdsa|ed25519).*|credentials.*|secrets\..*|.*\.tfstate.*|.*\.tfvars|.*\.(?:pem|key|p12|pfx|jks|keystore|kdbx|ovpn))$/i;
 function relativeWorkspacePath(name2) {
-  if (typeof name2 !== "string" || name2.includes("\\") || name2.split("/").some((part) => !part || part === "." || part === ".." || part !== part.replace(/[ .]+$/, "") || /[:\p{C}\p{Zl}\p{Zp}]/u.test(part) || OMIT.test(part))) {
+  if (typeof name2 !== "string" || name2.includes("\\") || name2.split("/").some((part) => !part || part === "." || part === ".." || part !== part.replace(/[ .]+$/, "") || /[:\p{C}\p{Zl}\p{Zp}]/u.test(part) || EXCLUDED_NAMES.has(part.toLowerCase()) || EXCLUDED_PATTERN.test(part))) {
     throw new Error("Choose a shared file relative to the workspace.");
   }
   return name2;
 }
+
+// src/workspace.ts
+var FILE_CAP = 2e6;
+var SCAN_CAP = 5e7;
 var WorkspaceSkip = class extends Error {
   code = "TOKEMIZER_WORKSPACE_SKIP";
 };
@@ -1816,7 +1843,7 @@ async function serveMcpStdio(session3, input, output) {
 import { createHash as createHash2 } from "node:crypto";
 
 // ../../backend/routers/paste_card.html
-var paste_card_default = '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="color-scheme" content="light dark">\n  <title>Tokemizer Paste</title>\n  <style>\n    :root {\n      color-scheme: light dark;\n      --paste-border: var(--color-border-primary, light-dark(#c8c4bd, #55524d));\n      --paste-control-border: light-dark(#817d75, #827e76);\n      --paste-surface: var(--color-background-secondary, light-dark(#f7f6f3, #262521));\n    }\n    body {\n      margin: 0;\n      color: var(--color-text-primary, light-dark(#191916, #f5f3ef));\n      font: 14px/1.5 var(--font-sans, system-ui), sans-serif;\n    }\n    main { padding: 16px }\n    h1 { font-size: 18px; font-weight: 650; line-height: 1.3; margin: 0 0 16px }\n    label { display: block; font-weight: 600; margin-bottom: 6px }\n    .source-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px }\n    .source-heading kbd {\n      padding: 1px 6px; border: 1px solid var(--paste-border); border-radius: 4px;\n      font: 12px/1.4 var(--font-mono, ui-monospace), monospace;\n    }\n    .paste-option { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 44px; margin: 4px 0 0 }\n    .paste-option input { margin: 0; width: 16px; height: 16px }\n    textarea {\n      display: block; width: 100%; box-sizing: border-box; resize: vertical;\n      min-height: 108px; max-height: 280px; padding: 10px 12px;\n      border: 1px solid var(--paste-control-border);\n      border-radius: 8px; color: inherit;\n      background: var(--paste-surface);\n      font: 13px/1.5 var(--font-mono, ui-monospace), monospace;\n    }\n    textarea[readonly] { field-sizing: content; min-height: 72px }\n    #source-reference { min-height: 48px; resize: none }\n    button {\n      min-height: 44px; font: inherit; font-weight: 600; cursor: pointer; padding: 7px 12px;\n      border: 1px solid var(--paste-control-border);\n      border-radius: 7px; color: inherit; background: transparent;\n    }\n    #prepare, #add-to-draft, #add-to-draft[hidden] + #copy {\n      color: light-dark(white, #20201c); background: light-dark(#292824, #edece5);\n      border-color: transparent;\n    }\n    button:disabled { cursor: default; opacity: .6 }\n    :focus-visible { outline: 2px solid var(--color-ring-primary, #587a9d); outline-offset: 2px }\n    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px }\n    p { margin: 8px 0 0; color: var(--color-text-secondary, light-dark(#595651, #c0bdb4)) }\n    #prepared-paste, .status-card:has(#progress:not([hidden])) {\n      border: 1px solid var(--paste-border); border-radius: 10px; padding: 12px;\n      background: var(--paste-surface);\n    }\n    #receipt { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 8px }\n    #savings { color: var(--color-text-success, light-dark(#1c6745, #7ee2a9)); font-weight: 650 }\n    #result {\n      border: 0; border-top: 1px solid var(--paste-border); border-radius: 0;\n      padding: 8px 0 0; background: transparent;\n    }\n    #status { overflow-wrap: anywhere }\n    #status:empty { margin: 0 }\n    .status-card:has(#progress:not([hidden])) {\n      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px;\n    }\n    #review:not([hidden]) + .status-card:has(#progress:not([hidden])) { margin-top: 12px }\n    .status-card:has(#progress:not([hidden])) #status { margin: 0; color: inherit; font-weight: 600 }\n    progress { grid-column: 1 / -1; width: 100%; height: 6px; accent-color: currentColor }\n    [hidden] { display: none }\n  </style>\n  <script defer src="__TOKEMIZER_ORIGIN__/integrations/paste-card.js"></script>\n</head>\n<body>\n  <main data-add-to-draft="__PASTE_ADD_TO_DRAFT__" data-share-source="__PASTE_SHARE_SOURCE__">\n    <h1>Tokemizer Paste</h1>\n    <section id="prepare-panel" aria-label="Prepare pasted text">\n      <div class="source-heading">\n        <label for="source">Paste a log or diff</label>\n        <kbd id="paste-shortcut" aria-hidden="true"></kbd>\n      </div>\n      <textarea id="source" maxlength="200000" spellcheck="false" aria-describedby="paste-shortcut paste-disclosure"></textarea>\n      <p id="paste-disclosure">Preparing sends this text to Tokemizer and can use your balance.</p>\n      <label class="paste-option">\n        <input id="prepare-on-paste" type="checkbox" aria-describedby="paste-disclosure" disabled>\n        Prepare long pastes automatically\n      </label>\n      <div class="actions">\n        <button id="prepare" type="button" disabled>Prepare</button>\n        <button id="add-original" type="button" hidden>Add original to draft</button>\n        <button id="copy-original" type="button" hidden>Copy original</button>\n        <button id="choose-file" type="button" disabled>Choose text file</button>\n        <button id="load-sample" type="button" disabled>Load sample log</button>\n        <input id="source-file" type="file" hidden>\n        <button id="share-source" type="button" aria-describedby="share-note" hidden>Share as source</button>\n      </div>\n      <p id="share-note" hidden>Keeps the permitted copy on Tokemizer for up to one hour.</p>\n    </section>\n    <section id="review" aria-label="Result" hidden>\n      <div id="prepared-paste">\n        <label id="result-label" for="result">Optimized text</label>\n        <p id="receipt"><span id="counts"></span><span id="savings"></span></p>\n        <textarea id="result" readonly spellcheck="false"></textarea>\n      </div>\n      <div id="shared-file" hidden>\n        <label for="source-reference">Source reference</label>\n        <textarea id="source-reference" rows="2" readonly spellcheck="false"></textarea>\n        <p id="reference-note"></p>\n      </div>\n      <div class="actions">\n        <button id="add-to-draft" type="button" hidden>Add to draft</button>\n        <button id="copy" type="button">Copy</button>\n        <button id="again" type="button">Prepare another</button>\n      </div>\n    </section>\n    <div class="status-card">\n      <div role="status">\n        <p id="status">Connecting to Tokemizer\u2026</p>\n      </div>\n      <button id="cancel" type="button" hidden>Cancel</button>\n      <progress id="progress" aria-labelledby="status" hidden></progress>\n    </div>\n    <noscript>Tokemizer Paste requires JavaScript.</noscript>\n  </main>\n</body>\n</html>\n';
+var paste_card_default = '<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <meta name="color-scheme" content="light dark">\n  <title>Tokemizer Paste</title>\n  <style>\n    :root {\n      color-scheme: light dark;\n      --paste-rule: var(--color-border-primary, light-dark(#dedad3, #48443e));\n      --paste-control-border: light-dark(#7b756c, #827d73);\n      --paste-surface: var(--color-background-secondary, light-dark(#f8f7f4, #2b2824));\n      --paste-muted: var(--color-text-secondary, light-dark(#59544c, #c2bcb2));\n      --paste-accent: light-dark(#2c2925, #eeeae1);\n    }\n    body {\n      margin: 0;\n      color: var(--color-text-primary, light-dark(#201e1a, #f4f0e8));\n      background: var(--color-background-primary, transparent);\n      font: 14px/1.5 var(--font-sans, system-ui), sans-serif;\n    }\n    main { padding: 12px }\n    h1 { font-size: 16px; font-weight: 680; line-height: 1.3; margin: 0 0 12px }\n    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px }\n    textarea {\n      display: block; width: 100%; box-sizing: border-box; resize: vertical;\n      min-height: 104px; max-height: 256px; padding: 8px 10px;\n      border: 1px solid var(--paste-control-border);\n      border-radius: 6px; color: inherit;\n      background: var(--paste-surface);\n      font: 13px/1.5 var(--font-mono, ui-monospace), monospace;\n    }\n    textarea::placeholder { color: var(--paste-muted); opacity: 1 }\n    #source-reference { min-height: 48px; resize: none }\n    button {\n      min-width: 44px; min-height: 44px; font: inherit; font-size: 13px;\n      font-weight: 600; cursor: pointer; padding: 8px 10px;\n      border: 1px solid var(--paste-control-border);\n      border-radius: 7px; color: inherit; background: transparent;\n    }\n    button.primary { color: light-dark(white, #201e1a); background: var(--paste-accent); border-color: transparent }\n    button.link:not(.primary) { border-color: transparent; padding-inline: 3px; text-decoration: underline; text-underline-offset: 3px }\n    button:not(.primary, :disabled):hover { background: var(--paste-surface) }\n    button:active:not(:disabled) { opacity: .8 }\n    button:disabled { cursor: default; opacity: .6 }\n    :focus-visible { outline: 2px solid var(--color-ring-primary, light-dark(#345b80, #9cc5ec)); outline-offset: 2px }\n    .actions, .feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }\n    .actions { margin-top: 8px }\n    p { margin: 0 }\n    #cost, #share-note { color: var(--paste-muted); font-size: 12px; margin-top: 8px }\n    #cost { border-top: 1px solid var(--paste-rule); padding-top: 8px }\n    #savings { color: var(--color-text-success, light-dark(#216746, #91dcb0)); font-weight: 650; margin-bottom: 8px }\n    #savings .redaction { display: block; color: var(--paste-muted); font-size: 12px; font-weight: 400 }\n    #result { field-sizing: content; min-height: 64px; resize: none }\n    #status { flex: 1; min-width: min(170px, 100%); overflow-wrap: anywhere }\n    #status:not(:empty), #cancel:not([hidden]) { margin-top: 8px }\n    progress { display: block; width: 100%; height: 4px; margin-top: 6px; accent-color: var(--paste-accent) }\n    #cost:empty, [hidden] { display: none }\n  </style>\n  <script defer src="__TOKEMIZER_ORIGIN__/integrations/paste-card.js"></script>\n</head>\n<body>\n  <main data-add-to-draft="__PASTE_ADD_TO_DRAFT__" data-share-source="__PASTE_SHARE_SOURCE__">\n    <h1 id="title">Tokemizer Paste</h1>\n    <section id="input" aria-label="Text">\n      <label id="source-label" for="source"></label>\n      <textarea id="source" maxlength="200000" spellcheck="false" aria-describedby="cost"></textarea>\n    </section>\n    <div id="input-actions" class="actions">\n      <button id="optimize" class="primary" type="button" disabled></button>\n      <button id="share-source" type="button" aria-describedby="share-note" hidden></button>\n      <button id="choose-file" class="link" type="button" disabled></button>\n      <input id="source-file" type="file" hidden>\n    </div>\n    <p id="share-note" hidden></p>\n    <section id="review" aria-label="Result" hidden>\n      <div id="result-card">\n        <p id="savings"></p>\n        <label for="result">Optimized text</label>\n        <textarea id="result" readonly spellcheck="false" aria-describedby="savings"></textarea>\n      </div>\n      <div id="shared-file" hidden>\n        <label id="reference-label" for="source-reference">Source reference</label>\n        <textarea id="source-reference" rows="2" readonly spellcheck="false"></textarea>\n      </div>\n    </section>\n    <div id="review-actions" class="actions" hidden>\n      <button id="add-to-draft" type="button" hidden></button>\n      <button id="copy" type="button"></button>\n      <button id="use-original" class="link" type="button" hidden></button>\n      <button id="discard" class="link" type="button"></button>\n    </div>\n    <div class="feedback">\n      <p id="status" role="status">Connecting to Tokemizer&hellip;</p>\n      <button id="cancel" type="button" hidden></button>\n    </div>\n    <progress id="progress" aria-labelledby="status" hidden></progress>\n    <p id="cost"></p>\n    <noscript>Tokemizer Paste requires JavaScript.</noscript>\n  </main>\n</body>\n</html>\n';
 
 // src/delivery.ts
 function decideDelivery(item, strict, outcome) {
@@ -1864,29 +1891,19 @@ var unavailable = () => result({ paste: { status: "unavailable" } });
 var html = paste_card_default.replace(/\r\n/g, "\n");
 var uri = "ui://tokemizer/paste/" + contract.version + "-" + createHash2("sha256").update(html).digest("hex").slice(0, 16) + ".html";
 var ended = (a) => a.throwIfAborted();
-function createNodePasteCard(s, workspace3, prefs = createNodeCredentialStore(s.host + "-paste-preference")) {
+function accessError(reason) {
+  const code2 = reason === "signed_out" ? "sign_in_required" : reason === "quota" ? "quota_exhausted" : reason === "paused" ? "paste_paused" : void 0;
+  if (code2) return { ...blocked(), isError: true, _meta: { ...blocked()._meta, paste_error: code2 } };
+}
+function createNodePasteCard(s, workspace3) {
   const cap = "editor-paste-card", pending = /* @__PURE__ */ new Map(), busy = /* @__PURE__ */ new Set();
-  async function preference(enabled) {
-    const identity = await s.auth.localIdentity();
-    if (!identity) return false;
-    if (enabled !== void 0) await prefs.locked(() => prefs.write(JSON.stringify({ ...identity, enabled })));
-    let record;
-    try {
-      record = JSON.parse(await prefs.read() ?? "null");
-    } catch {
-      return false;
-    }
-    return obj(record) && record.account === identity.account && record.installationId === identity.installationId && record.enabled === true;
-  }
   async function prepare(a, signal) {
-    if (Object.keys(a).some((k) => !["prompt", "draft_request_id", "automatic_paste", "remove_pii"].includes(k)) || !digest2(a.draft_request_id) || typeof a.prompt !== "string" || !a.prompt.trim() || a.prompt.includes("\0") || Buffer.byteLength(a.prompt) > MAX_BYTES || a.remove_pii === false || "automatic_paste" in a && typeof a.automatic_paste !== "boolean") return blocked();
+    if (Object.keys(a).some((k) => !["prompt", "draft_request_id", "remove_pii"].includes(k)) || !digest2(a.draft_request_id) || typeof a.prompt !== "string" || !a.prompt.trim() || a.prompt.includes("\0") || Buffer.byteLength(a.prompt) > MAX_BYTES || a.remove_pii === false) return blocked();
     const id = a.draft_request_id, prompt = a.prompt, from = await s.auth.localIdentity();
-    if (!from) return blocked();
-    const eligible2 = async () => a.automatic_paste !== true || workspace3 && prompt.length >= MIN_AUTO_REMOTE_CHARS && await preference() && await s.approvals.isAllowed(s.openedFolder, "prompt");
-    if (!await eligible2()) return result({ paste: { status: "automatic_paste_disabled" } });
+    if (!from) return accessError("signed_out");
     const current = async () => {
       const now = await s.auth.localIdentity();
-      return !signal.aborted && now?.account === from.account && now.installationId === from.installationId && await eligible2();
+      return !signal.aborted && now?.account === from.account && now.installationId === from.installationId;
     };
     const deadlineAt = s.io.now() + PASTE_DEADLINE_MS, fingerprint = createHash2("sha256").update(prompt).digest("hex");
     const api = await s.currentApi(deadlineAt, cap);
@@ -1898,7 +1915,7 @@ function createNodePasteCard(s, workspace3, prefs = createNodeCredentialStore(s.
     if (!await current()) return blocked();
     if (d.kind === "no_reduction") return d.originalPermitted && d.cardResult ? result({ paste: d.cardResult }) : blocked();
     const fallback = async (permitted) => permitted && !(workspace3 && (await s.approvals.status(s.openedFolder))?.strict) ? unavailable() : blocked();
-    if (d.kind !== "sealed") return d.kind === "failed" ? fallback(true) : blocked();
+    if (d.kind !== "sealed") return accessError(d.reason) ?? (d.kind === "failed" ? fallback(true) : blocked());
     if (!prior) {
       if (pending.size >= 32) pending.delete(pending.keys().next().value);
       pending.set(id, { account: from.account, install: from.installationId, digest: fingerprint, created: s.io.now(), draft: d });
@@ -1907,7 +1924,7 @@ function createNodePasteCard(s, workspace3, prefs = createNodeCredentialStore(s.
     const r = await api.commit(id, { capability: cap, deadlineAt, sealed: d });
     if (!await current()) return blocked();
     if (r.kind === "released" && r.cardResult) return result({ paste: r.cardResult });
-    if (r.kind !== "released" && commitFailure(r, true).failure === "transport") return fallback(d.originalAvailable);
+    if (r.kind !== "released") return accessError(r.reason) ?? (commitFailure(r, true).failure === "transport" ? fallback(d.originalAvailable) : blocked());
     return blocked();
   }
   const version2 = async (a, signal) => {
@@ -1928,31 +1945,26 @@ function createNodePasteCard(s, workspace3, prefs = createNodeCredentialStore(s.
     },
     async open(signal) {
       ended(signal);
-      return result({ automatic_paste: await preference() }, "Tokemizer Paste is open. Paste text or choose a text file.");
+      return result({}, "Tokemizer Paste. Paste text and choose Optimize text.");
     },
     actions: [
       {
         name: "prepare_pasted_text",
         description: "Prepare a draft explicitly submitted in this card.",
-        inputSchema: schema({ prompt: text, draft_request_id: idSchema, automatic_paste: bool, remove_pii: bool }, "prompt", "draft_request_id"),
+        inputSchema: schema({ prompt: text, draft_request_id: idSchema, remove_pii: bool }, "prompt", "draft_request_id"),
         call: async (a, signal) => {
           const id = String(a.draft_request_id);
           if (busy.has(id) || busy.size >= 16) return blocked();
           busy.add(id);
           try {
             return await prepare(a, signal);
-          } catch {
-            return blocked();
+          } catch (error3) {
+            return error3 instanceof AgentApiError && accessError(error3.reason) || blocked();
           } finally {
             busy.delete(id);
           }
         }
       },
-      { name: "paste_automation", description: "Read or change automatic Paste for this host.", inputSchema: schema({ enabled: bool }), call: async (a, signal) => {
-        ended(signal);
-        if (Object.keys(a).some((k) => k !== "enabled") || "enabled" in a && typeof a.enabled !== "boolean") throw Error("Invalid preference.");
-        return result({ automatic_paste: await preference(a.enabled) });
-      } },
       {
         name: "check_paste_delivery",
         description: "Recheck whether this prepared draft can be copied.",
@@ -2354,7 +2366,7 @@ function createMcpSession(registry2, card) {
     throw new Error("Invalid Paste resource configuration.");
   }
   const actions = new Map(card?.actions.map((a) => [a.name, a]));
-  const complete = card && ["prepare_pasted_text", "paste_automation", "check_paste_delivery", "save_selected_source"].every((n) => actions.has(n));
+  const complete = card && ["prepare_pasted_text", "check_paste_delivery", "save_selected_source"].every((n) => actions.has(n));
   function descriptor() {
     return { uri: card.uri, name: "Tokemizer Paste", mimeType: PASTE_APP_MIME };
   }
