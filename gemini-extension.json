@@ -1,6 +1,6 @@
 {
   "name": "tokemizer",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Prepare approved context and recover exact source lines.",
   "mcpServers": {
     "tokemizer": {

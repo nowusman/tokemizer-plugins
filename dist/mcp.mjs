@@ -22,7 +22,7 @@ var CHROME_DIAGNOSTIC_MIN_LINES = 12;
 var DEFAULT_INPUTS = ["output", "read", "recovery"];
 var REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error"];
 var contract = {
-  version: "0.2.6",
+  version: "0.2.7",
   constants: {
     MIN_AUTO_REMOTE_CHARS,
     MAX_BYTES,
