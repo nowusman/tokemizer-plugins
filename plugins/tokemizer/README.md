@@ -14,6 +14,8 @@ The directory version also includes a Claude Code mod. In Code, run `/tokemizer 
 - The mod reads and writes `credentials/claude-code.json` for its own sign-in and `workspaces.json` for workspace approvals, under `~/.tokemizer` on macOS and Linux or `%LOCALAPPDATA%/Tokemizer` on Windows. It uses adjacent lock and temporary files to update these records. On Windows, it creates and removes an empty `.init-*` marker when creating a missing profile directory, which inherits Local AppData permissions.
 - `/tokemizer off` pauses workspace preparation. `/tokemizer revoke` removes the approval and `/tokemizer logout` disconnects this Claude Code sign-in.
 
-Connect the Tokemizer account you use for your references. Choose **Sign in** or **Use API key** on the Tokemizer connection page. The remote MCP endpoint is https://www.tokemizer.com/api/mcp/agent. Get a sample or authorize a file on the [Integration page](https://www.tokemizer.com/dashboard/integration?app=claude&try=sample). Copy the example question into the same agent.
+Connect the Tokemizer account you use for your references. Choose **Sign in** or **Use API key** on the Tokemizer connection page. The remote MCP endpoint is https://www.tokemizer.com/api/mcp/agent.
+
+To share a file, open the [Integration page](https://www.tokemizer.com/dashboard/integration?app=claude) and click **Choose text file**. Copy the resulting question into the same agent.
 
 The server receives the task and source reference. It returns a compact view with optional exact-line retrieval. Use a Tokemizer source reference when working with a file in Claude. See [privacy](https://www.tokemizer.com/privacy) and [support](https://www.tokemizer.com/contact).

@@ -11,7 +11,7 @@ export const CHROME_DIAGNOSTIC_MIN_LINES = 12;
 export const DEFAULT_INPUTS = ["output", "read", "recovery"];
 export const REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error"];
 export const contract = {
-    version: "0.2.6",
+    version: "0.2.7",
     constants: { MIN_AUTO_REMOTE_CHARS, MAX_BYTES, PREPARE_DEADLINE_MS, PASTE_DEADLINE_MS, RECHECK_AFTER_MS,
         LOCAL_LOG_MAX_BYTES, LOCAL_LOG_MIN_SAVING, CHROME_DIAGNOSTIC_MIN_CHARS, CHROME_DIAGNOSTIC_MIN_LINES },
     defaultInputs: DEFAULT_INPUTS,
