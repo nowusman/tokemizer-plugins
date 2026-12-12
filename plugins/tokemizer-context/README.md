@@ -1,6 +1,6 @@
 # Tokemizer for Claude Code
 
-The 0.2.5 mod prepares eligible Bash output, whole-file reads and opted-in SDK prompts, project skills and file mentions inside Claude Code. The mod includes the tokenizer: no Tokemizer service, Python, Node installation or native runtime download is required.
+The 0.2.6 mod prepares eligible Bash output, whole-file reads and opted-in SDK prompts, project skills and file mentions inside Claude Code. The mod includes the tokenizer: no Tokemizer service, Python, Node installation or native runtime download is required.
 
 1. Install the **Tokemizer Context** Claude Code plugin from the channel listed on Tokemizer’s Integration page. Publication of a locally built candidate does not happen automatically.
 2. Run `/tokemizer login` and follow the Tokemizer verification link in Claude. Complete the code confirmation in your browser.
@@ -14,7 +14,7 @@ The 0.2.5 mod prepares eligible Bash output, whole-file reads and opted-in SDK p
 | `/tokemizer strict` | Change strict mode only after confirming the displayed inputs and new setting. |
 | `/tokemizer off` / `revoke` | Pause the workspace or remove its local approval. |
 | `/tokemizer logout` | Disconnect this Claude sign-in. |
-| `/tokemizer paste` | Open Paste, prepare text, review it, copy and paste into your draft. |
+| `/tokemizer paste` | Paste into the pane, choose Optimize text, and copy the result into your draft. |
 
 Claude’s ordinary composer remains yours: the mod does not replace Ctrl+V or send a message. Interactive Paste is the only owner of composer text; only eligible SDK-origin prompts use automatic prompt preparation. Sending while a preparation is pending cancels that operation. A redacted original known to be forbidden is not allowed back into the affected draft. When you select Copy, the mod rechecks the account and copy-policy version.
 
