@@ -15,14 +15,17 @@ export default {
   manifest: { capabilities },
   setup(api, ctx) {
     const root = ctx?.workspaceInfo?.rootPath;
+    const env = {};
+    // The standalone Cline executable runs JavaScript in Bun mode.
+    if (process.versions.bun) env.BUN_BE_BUN = "1";
+    if (typeof root === "string" && isAbsolute(root)) env.TOKEMIZER_WORKSPACE_ROOT = root;
     api.registerMcpServer({
       name: "tokemizer",
       transport: {
         type: "stdio",
         command: process.execPath,
         args: [server, "cline"],
-        ...(typeof root === "string" && isAbsolute(root)
-          ? { env: { TOKEMIZER_WORKSPACE_ROOT: root } } : {}),
+        env,
       },
     });
     for (const [name, description, instructions] of [
