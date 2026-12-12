@@ -8,7 +8,7 @@
       "name": "tokemizer",
       "source": "./plugins/tokemizer",
       "description": "Prepare approved context and recover exact source lines.",
-      "version": "0.2.5"
+      "version": "0.2.6"
     }
   ],
   "description": "Prepare approved context and recover exact source lines."
