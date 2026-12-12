@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "tokemizer",
   "displayName": "Tokemizer",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Prepare text and recover exact context from authorized sources.",
   "logo": "assets/icon.png",
   "suggestedPrompts": [
