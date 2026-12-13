@@ -1,4 +1,3 @@
-import { RECHECK_AFTER_MS } from "./contract.js";
 export function statusOf(input) {
     return {
         signed_in: input.signedIn,
@@ -22,12 +21,4 @@ export function formatStatus(status) {
             : status.strict ? "Strict mode is on." : null,
     ].filter(Boolean).join("\n");
     return { line, detail };
-}
-export function pendingRecheck(state, capability, now) {
-    const fresh = (at) => at <= now && now - at < RECHECK_AFTER_MS;
-    if (state.lastFailure && fresh(state.lastFailure.at))
-        return state.lastFailure.reason;
-    if (state.pause && fresh(state.pause.at) && state.pause.capabilities.includes(capability))
-        return "paused";
-    return null;
 }

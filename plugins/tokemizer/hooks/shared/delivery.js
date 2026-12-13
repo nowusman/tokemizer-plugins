@@ -1,4 +1,32 @@
 import { MAX_BYTES, MIN_AUTO_REMOTE_CHARS } from "./contract.js";
+function protectedSpans(text) {
+    const spans = [];
+    let depth = 0;
+    let start = 0;
+    // Tag matching only needs the text through the last complete delimiter.
+    const complete = text.slice(0, text.lastIndexOf(">") + 1);
+    for (const tag of complete.matchAll(/<(\/)?protect\b([^>]*)>/gi)) {
+        if (tag[1]) {
+            if (depth === 0 || tag[2].trim())
+                return null;
+            depth--;
+            if (depth === 0)
+                spans.push(text.slice(start, tag.index + tag[0].length));
+        }
+        else {
+            if (depth === 0)
+                start = tag.index;
+            depth++;
+        }
+    }
+    return depth === 0 ? spans : null;
+}
+export function validPreparedText(raw, output) {
+    if (typeof output !== "string" || !output.trim() || output.includes("\0") || output.includes("<<tzm:ccr:"))
+        return false;
+    const spans = protectedSpans(raw);
+    return spans !== null && JSON.stringify(protectedSpans(output)) === JSON.stringify(spans);
+}
 /** The adapter determines scope and local/explicit eligibility; no I/O occurs here. */
 export function classifyItem(item) {
     if (!item.inScope)

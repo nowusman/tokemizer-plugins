@@ -7,7 +7,7 @@ description: Connect Tokemizer, open Paste, or share a source file.
 
 If the Tokemizer connector is disconnected, ask the user to connect their Tokemizer account from the host's plugin settings. Use the same account throughout setup.
 
-When asked to open Tokemizer Paste, call `open_paste_card` with no arguments if it is available. Ask the user to paste text into the card and choose **Optimize text**. For a question about a file, ask them to choose **Choose file**, then **Share file**, then **Attach source** where available or copy and paste the reference with the question. Wait for the user's choice.
+When asked to open Tokemizer Paste, call `open_paste_card` with no arguments if it is available. Ask the user to paste text into the card and choose **Optimize**. For a question about a file, ask them to choose **File**, then **Share file**, then **Attach source** where available or copy and paste the reference with the question. Wait for the user's choice.
 
 If the card is unavailable, use the available Paste options in the Tokemizer dashboard. To share a file from that page, ask the user to click **Choose text file** and paste the resulting question into chat.
 
