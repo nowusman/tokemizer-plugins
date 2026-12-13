@@ -23,6 +23,9 @@ export const pasteCopy = {
     copyOriginal: "Copy original",
     repasteOriginal: "Paste original again",
     edit: "Edit input",
+    editResult: "Edit result",
+    newPaste: "New paste",
+    clear: "Clear",
     close: "Close",
     cancel: "Cancel",
     cancelHelp: "Stop optimizing. Your text stays unchanged.",
@@ -54,10 +57,9 @@ export const pasteCopy = {
 export const pasteCopyIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 4V3H3v12h1"/></svg>';
 export const pastePrivacy = {
     title: "Privacy & usage",
-    rules: "Standard can reduce text on your device. For local results, Tokemizer receives counts and fingerprints for approval. Server processing, including Max, sends the text to Tokemizer before it reaches your draft.",
-    processing: "“Privacy policy permits” means the original passes your account’s redaction rules. Built-in rules are on by default for emails, phone numbers, IDs, passwords, and API tokens. Custom rules also apply. The standard savings plan charges $0.40 per million tokens saved plus $0.00001 once per prompt changed by redaction or canonical mapping, even on your device.",
+    reduction: "Standard is basic reduction, where in Max mode tries to reduce tokens more aggressively.",
     settings: "In PII Removal, use Default Rules (OOTB) to turn individual rules on or off. In My Custom Rules, add, edit, or delete patterns and replacements. Changes apply across apps connected to this account.",
-    policyUrl: "https://www.tokemizer.com/privacy",
+    settingsLabel: "Open PII Removal",
     settingsUrl: "https://www.tokemizer.com/pii-removal",
 };
 export const invalidPasteKey = "Could not connect. Check your API key and try again.";
@@ -67,23 +69,13 @@ export function createPastePrivacy() {
     const title = document.createElement("summary");
     title.id = "privacy-title";
     title.textContent = pastePrivacy.title;
-    help.append(title);
-    for (const [text, label, href] of [
-        [pastePrivacy.rules],
-        [pastePrivacy.processing, "Tokemizer Privacy Policy", pastePrivacy.policyUrl],
-        [pastePrivacy.settings, "Open PII Removal", pastePrivacy.settingsUrl],
-    ]) {
-        const paragraph = document.createElement("p");
-        if (text === pastePrivacy.processing)
-            paragraph.id = "paste-cost";
-        paragraph.textContent = text;
-        if (href) {
-            const link = document.createElement("a");
-            Object.assign(link, { textContent: label, href, target: "_blank", rel: "noopener noreferrer" });
-            paragraph.append(" ", link);
-        }
-        help.append(paragraph);
-    }
+    const reduction = document.createElement("p");
+    reduction.textContent = pastePrivacy.reduction;
+    const settings = document.createElement("p");
+    const link = document.createElement("a");
+    Object.assign(link, { textContent: pastePrivacy.settingsLabel, href: pastePrivacy.settingsUrl, target: "_blank", rel: "noopener noreferrer" });
+    settings.append(pastePrivacy.settings, " ", link);
+    help.append(title, reduction, settings);
     return help;
 }
 export function redactionLine(redactions) {

@@ -8,6 +8,7 @@ const capability = (surface) => surface === "vscode" ? "claude-code-vscode-paste
 const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
 let source = "";
 let status = "";
+let needsSignIn = false;
 let review;
 let operation;
 let writing = false;
@@ -18,6 +19,8 @@ let automatic = false;
 let privacyOpen = false;
 let auto;
 function redraw(host, message) {
+    if (message === pasteCopy.signIn)
+        needsSignIn = true;
     status = message;
     host.invalidate();
 }
@@ -27,9 +30,36 @@ function begin(host, message) {
     return current;
 }
 function failureMessage(reason) {
-    return reason === "signed_out" ? "Run /tokemizer login to reconnect." : reason === "quota" ? pasteCopy.quota
+    return reason === "signed_out" ? pasteCopy.signIn : reason === "quota" ? pasteCopy.quota
         : reason === "paused" ? pasteCopy.paused : reason === "timeout" ? pasteCopy.timedOut
             : reason === "redacted" ? pasteCopy.redactionBlocked : pasteCopy.failed;
+}
+export function setPasteSignedIn(signedIn) {
+    needsSignIn = !signedIn;
+}
+async function connect(host) {
+    if (operation || review)
+        return;
+    const current = begin(host, "Connecting to Tokemizer…");
+    try {
+        const session = await host.openSession();
+        await session.signIn(current.signal, message => {
+            if (operation === current)
+                redraw(host, message);
+        });
+        if (operation !== current)
+            return;
+        draft = undefined;
+        needsSignIn = false;
+        operation = undefined;
+        redraw(host, "Connected to Tokemizer.");
+    }
+    catch {
+        if (operation !== current)
+            return;
+        operation = undefined;
+        redraw(host, "Could not connect. Try again or run /tokemizer login.");
+    }
 }
 function reviewSavings(receipt) {
     return savedLine(receipt.input, receipt.output ?? receipt.input - receipt.saved, receipt.redactions || (receipt.representation === "redacted" ? "redacted" : 0));
@@ -68,6 +98,7 @@ async function prepare(host, surface, text) {
     if (action.retry.invalid)
         draft = undefined;
     if (result && "text" in result && result.key && result.copy) {
+        needsSignIn = false;
         review = { text: result.text, key: result.key, copy: result.copy, saved: result.saved ?? 0, input: result.input ?? 0,
             unchanged: "unchanged" in result && result.unchanged === true,
             output: result.output, redactions: result.redactions,
@@ -86,7 +117,9 @@ async function copy(host, surface, prepared, text = prepared.text) {
         return;
     if (failure) {
         operation = review = undefined;
-        if (failure === pasteCopy.expired)
+        if (prepared.representation === "redacted")
+            source = prepared.text;
+        if (source !== draft?.text || failure === pasteCopy.expired || failure === pasteCopy.signIn)
             draft = undefined;
         redraw(host, failure);
         return;
@@ -164,23 +197,25 @@ export async function catchPaste(host, edit, nativeSignal) {
             host.toast(summary + (result.saved === 0 ? " · " + pasteCopy.planUsage : ""));
             return { text: edit.text.slice(0, edit.start) + result.text + edit.text.slice(edit.end), cursor: edit.start + result.text.length };
         }
+        const reason = result && "reason" in result ? result.reason : undefined;
         if (denied) {
             // Keep the withheld paste editable outside the composer. Never replace a review in progress.
             const opened = !signal.aborted && !source && await host.openPaste().catch(() => false);
             if (!signal.aborted) {
+                const message = failureMessage(reason);
                 if (opened && !source) {
                     source = raw;
-                    redraw(host, pasteCopy.redactionBlocked);
+                    redraw(host, message);
                 }
                 else
-                    host.toast(pasteCopy.redactionBlocked);
+                    host.toast(message);
             }
             return { text: edit.text, cursor: edit.cursor };
         }
         if (signal.aborted)
             host.toast(pasteCopy.cancelled);
         else if (!result || !("reason" in result) || result.reason !== "no_reduction") {
-            host.toast(failureMessage(result && "reason" in result ? result.reason : undefined));
+            host.toast(reason === "signed_out" ? "Run /tokemizer login to reconnect." : failureMessage(reason));
         }
     }
     finally {
@@ -207,6 +242,11 @@ export function renderPaste(host, event) {
     const receipt = review;
     const current = operation;
     const rows = [];
+    const startDraft = (text = "") => {
+        source = text;
+        review = draft = undefined;
+        redraw(host, "");
+    };
     const changeMode = async (enabled, max) => {
         try {
             if (enabled || automatic) {
@@ -223,9 +263,11 @@ export function renderPaste(host, event) {
     };
     if (!current && !receipt) {
         rows.push(Box({ flexDirection: "row", gap: 1, children: [
+                ...(needsSignIn ? [Button({ key: "connect", label: "Connect Tokemizer", onPress: () => { void connect(host); } })] : []),
                 Text({ children: ["Reduction"] }),
-                Button({ key: "maximum", label: maximum ? "Max (server)" : "Standard",
+                Button({ key: "maximum", label: maximum ? "Max" : "Standard",
                     onPress: () => changeMode(Boolean(automatic), !maximum) }),
+                Button({ key: "clear", label: pasteCopy.clear, onPress: () => startDraft() }),
             ] }));
         rows.push(Input({
             key: "paste", label: pasteCopy.source, rows: 3, autoFocus: true, value: source,
@@ -256,7 +298,8 @@ export function renderPaste(host, event) {
     else if (!operation && receipt) {
         rows.push(Box({ flexDirection: "row", gap: 1, children: [
                 Text({ children: [pasteCopy.ready] }),
-                Button({ key: "edit", label: pasteCopy.edit, onPress: () => { review = undefined; redraw(host, ""); } }),
+                Button({ key: "new", label: pasteCopy.newPaste, onPress: () => startDraft() }),
+                Button({ key: "edit", label: receipt.unchanged ? pasteCopy.edit : pasteCopy.editResult, onPress: () => startDraft(receipt.text) }),
                 Button({ key: "copy", label: pasteCopy.copy, variant: "primary", onPress: () => copy(host, event.surface, receipt) }),
             ] }));
         rows.push(Text({ children: [receipt.unchanged ? pasteCopy.unchanged : reviewSavings(receipt)] }));
@@ -278,6 +321,7 @@ export function renderPaste(host, event) {
         }
         else if (!receipt.unchanged && receipt.representation === "original" && draft) {
             const original = draft.text;
+            actions.push(Button({ key: "edit-input", label: pasteCopy.edit, onPress: () => { review = undefined; redraw(host, ""); } }));
             actions.push(Button({ key: "original", label: pasteCopy.copyOriginal, onPress: () => copy(host, event.surface, receipt, original) }));
         }
         actions.push(Button({ key: "privacy", label: pastePrivacy.title, onPress: () => { privacyOpen = !privacyOpen; host.invalidate(); } }));
@@ -285,8 +329,7 @@ export function renderPaste(host, event) {
         if (!receipt)
             rows.push(Text({ children: [pasteCopy.cost] }));
         if (privacyOpen)
-            rows.push(Text({ children: [pastePrivacy.rules, "\n", pastePrivacy.processing, "\n", pastePrivacy.policyUrl,
-                    "\n", pastePrivacy.settings, "\n", pastePrivacy.settingsUrl] }));
+            rows.push(Text({ children: [pastePrivacy.reduction, "\n\n", pastePrivacy.settings, "\n", pastePrivacy.settingsLabel, " ", pastePrivacy.settingsUrl] }));
     }
     return Box({ flexDirection: "column", children: rows });
 }

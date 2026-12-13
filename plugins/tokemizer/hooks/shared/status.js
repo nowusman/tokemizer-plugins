@@ -13,7 +13,8 @@ export function statusOf(input) {
     };
 }
 export function formatStatus(status) {
-    const line = !status.signed_in ? "Tokemizer: signed out" : `Tokemizer: ${status.workspace.replaceAll("_", " ")}`;
+    const line = !status.signed_in ? "Tokemizer: signed out" : status.workspace === "not_approved"
+        ? "Tokemizer: connected" : `Tokemizer: ${status.workspace}`;
     const detail = [
         status.today_saved_tokens === null ? null : `Saved today: ${status.today_saved_tokens} tokens`,
         status.last_success === null ? null : `Last used: ${status.last_success}`,

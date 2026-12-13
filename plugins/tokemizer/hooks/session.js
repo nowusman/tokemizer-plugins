@@ -99,8 +99,12 @@ export function createSession({ cwd, io, workspace, files, sessionId, ask }) {
     }
     async function status() {
         const key = await identity();
-        const info = key ? await access(Date.now() + 3000, undefined, true).then(r => r.info).catch(() => null) : null;
-        const current = await identity();
+        let signedOut = false;
+        const info = key ? await access(Date.now() + 3000, undefined, true).then(r => r.info).catch(error => {
+            signedOut = error instanceof AgentApiError && error.reason === "signed_out";
+            return null;
+        }) : null;
+        const current = signedOut ? "" : await identity();
         const currentRecord = current && current === key ? await approvals.status(cwd) : null;
         return statusOf({ signedIn: !!current, approved: !!currentRecord, enabled: !!currentRecord,
             paused: !!currentRecord?.paused, strict: !!currentRecord?.strict, canHold: true,
@@ -144,5 +148,10 @@ export function createSession({ cwd, io, workspace, files, sessionId, ask }) {
         return ok ? "Workspace settings saved." : "Workspace settings were not changed.";
     }
     return { io, cwd, identity, approvals, access, cmd, status, recordDelivery, sessionId,
+        signIn(signal, display) {
+            let code = "";
+            showLink = link => display(code + ". Open " + link + " and choose Allow access.");
+            return auth.signIn(signal, message => { code = message; });
+        },
         verifySource: (file, text, compare, current) => verifySource(workspace, cwd, file, text, compare, current) };
 }
