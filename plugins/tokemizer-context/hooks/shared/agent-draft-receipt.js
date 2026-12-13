@@ -25,6 +25,20 @@ export function isRedactionOnlyReceipt(proof) {
         && typeof proof.delivered_tokens === "number" && Number.isSafeInteger(proof.delivered_tokens)
         && proof.delivered_tokens > 0 && proof.delivered_tokens === proof.permitted_tokens;
 }
+export function sameDraftReceipt(preview, released) {
+    return !!released && ["schema_version", "source_version", "operation_id", "policy_version", "draft_request_id",
+        "status", "reason", "representation", "input_tokens", "permitted_tokens", "delivered_tokens", "saved_tokens",
+        "tokenizer", "estimated"].every(key => released[key] === preview[key]);
+}
+export function validOptimizedReceipt(proof) {
+    return proof.schema_version === 1 && proof.status === "optimized"
+        && typeof proof.tokenizer === "string" && !!proof.tokenizer && typeof proof.estimated === "boolean"
+        && typeof proof.input_tokens === "number" && Number.isSafeInteger(proof.input_tokens) && proof.input_tokens > 0
+        && typeof proof.delivered_tokens === "number" && Number.isSafeInteger(proof.delivered_tokens) && proof.delivered_tokens > 0
+        && typeof proof.permitted_tokens === "number" && Number.isSafeInteger(proof.permitted_tokens)
+        && proof.saved_tokens === proof.permitted_tokens - proof.delivered_tokens
+        && (proof.saved_tokens > 0 ? proof.reason === "reduced" : isRedactionOnlyReceipt(proof));
+}
 export async function matchesDraftReceipt(result, requestId, original) {
     const proof = result?.preparation_receipt;
     if (!result || proof?.schema_version !== 1 || proof.draft_request_id !== requestId
@@ -42,10 +56,7 @@ export async function matchesDraftReceipt(result, requestId, original) {
             || proof.delivered_tokens !== 0 || proof.saved_tokens !== 0)
             return false;
     }
-    else if (result.status !== "optimized" || proof.status !== "optimized"
-        || typeof proof.delivered_tokens !== "number" || !Number.isSafeInteger(proof.delivered_tokens) || proof.delivered_tokens < 1
-        || typeof proof.permitted_tokens !== "number" || !Number.isSafeInteger(proof.permitted_tokens)
-        || proof.saved_tokens !== proof.permitted_tokens - proof.delivered_tokens || proof.saved_tokens < 0
+    else if (result.status !== "optimized" || !validOptimizedReceipt(proof)
         || proof.delivered_tokens !== result.optimized_tokens
         || proof.saved_tokens !== result.token_savings)
         return false;

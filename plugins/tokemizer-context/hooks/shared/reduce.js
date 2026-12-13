@@ -1,38 +1,38 @@
-import h from "./paste-log-profile.js";
-import { LOCAL_LOG_HARD_MAX_CHARS as y } from "./contract.js";
-import { loadLogTokenizer as P } from "./log-tokenizer.js";
-import { compactJson as R, compilerDiagnostic as E, diagnostic as k, hasDiagnostics as O, layoutCandidates as D, literalTask as z, timestamp as A } from "./paste-layout.js";
-import { canonicalPaste as T, pastePolicy as N, redactPaste as L } from "./paste-policy.js";
-async function U() {
-  await P();
+import x from "./paste-log-profile.js";
+import { LOCAL_LOG_HARD_MAX_CHARS as k } from "./contract.js";
+import { loadLogTokenizer as R } from "./log-tokenizer.js";
+import { compactJson as A, compilerDiagnostic as D, diagnostic as z, hasDiagnostics as T, layoutCandidates as N, literalTask as L, timestamp as $ } from "./paste-layout.js";
+import { canonicalPaste as M, pastePolicy as Z, redactPaste as v } from "./paste-policy.js";
+async function V() {
+  await R();
 }
-const Z = h.id, j = new RegExp("^" + A + "$"), $ = "(?:" + h.severity + ") \\S.*", H = new RegExp("^" + $ + "$"), W = new RegExp("^(" + A + ") (" + $ + ")$"), Y = new RegExp(`^(?:${h.timestamp}|${h.log_heading})? *$`, "i"), G = /^(.+)  \(x([1-9][0-9]{0,8})\)$/;
-function I(t) {
-  if (t.some((n) => /^(?:\[same diagnostic|  @\d+ )/.test(n))) return;
-  const o = /* @__PURE__ */ new Map(), r = t.map((n) => E.exec(n));
-  for (const [n, s] of r.entries()) {
+const j = x.id, H = new RegExp("^" + $ + "$"), C = "(?:" + x.severity + ") \\S.*", W = new RegExp("^" + C + "$"), I = new RegExp("^(" + $ + ") (" + C + ")$"), Y = new RegExp(`^(?:${x.timestamp}|${x.log_heading})? *$`, "i"), G = /^(.+)  \(x([1-9][0-9]{0,8})\)$/;
+function J(t) {
+  if (t.some((e) => /^(?:\[same diagnostic|  @\d+ )/.test(e))) return;
+  const o = /* @__PURE__ */ new Map(), r = t.map((e) => D.exec(e));
+  for (const [e, s] of r.entries()) {
     if (!s) continue;
     const l = s[2] + s[3], i = o.get(l);
-    i ? i.push(n) : o.set(l, [n]);
+    i ? i.push(e) : o.set(l, [e]);
   }
-  if ([...o.values()].some((n) => n.length > 1))
-    return r.flatMap((n, s) => {
-      const l = n && o.get(n[2] + n[3]);
-      return !n || !l || l.length < 2 ? [t[s]] : l[0] === s ? ["[same diagnostic" + n[2] + "]" + n[3], ...l.map((i) => "  @" + i + " " + r[i][1])] : [];
+  if ([...o.values()].some((e) => e.length > 1))
+    return r.flatMap((e, s) => {
+      const l = e && o.get(e[2] + e[3]);
+      return !e || !l || l.length < 2 ? [t[s]] : l[0] === s ? ["[same diagnostic" + e[2] + "]" + e[3], ...l.map((i) => "  @" + i + " " + r[i][1])] : [];
     });
 }
-function M(t, o) {
+function S(t, o) {
   const r = [];
-  for (let n = 0; n < t.length; ) {
-    const s = t[n];
-    let l = n + 1;
+  for (let e = 0; e < t.length; ) {
+    const s = t[e];
+    let l = e + 1;
     for (; t[l] === s; ) l++;
-    l - n > 1 && o(s) ? r.push(`${s}  (x${l - n})`) : r.push(...t.slice(n, l)), n = l;
+    l - e > 1 && o(s) ? r.push(`${s}  (x${l - e})`) : r.push(...t.slice(e, l)), e = l;
   }
   return r;
 }
-function C(t, o) {
-  const r = [], n = o === 1 ? 2 : 1;
+function E(t, o) {
+  const r = [], e = o === 1 ? 2 : 1;
   for (let s = 0; s < t.length; ) {
     const l = t[s][o];
     let i = s + 1;
@@ -41,104 +41,104 @@ function C(t, o) {
       r.push(t[s][0]);
     else {
       r.push(l);
-      for (let e = s; e < i; e++) r.push("  " + t[e][n]);
+      for (let n = s; n < i; n++) r.push("  " + t[n][e]);
     }
     s = i;
   }
-  return M(r, (s) => s.startsWith("  "));
+  return S(r, (s) => s.startsWith("  "));
 }
-function J(t, o, r) {
-  let n = 0, s = "", l = !1;
+function X(t, o, r) {
+  let e = 0, s = "", l = !1;
   for (const i of t) {
-    const e = r && H.test(i);
-    if (e || r && j.test(i))
-      s = i, l = e;
+    const n = r && W.test(i);
+    if (n || r && H.test(i))
+      s = i, l = n;
     else if (!r || s && i.startsWith("  ")) {
-      const c = G.exec(i), u = c ? c[1] : i, g = r ? l ? u.slice(2) + " " + s : s + " " + u.slice(2) : u;
-      for (let f = c ? Number(c[2]) : 1; f > 0; f--)
-        if (g !== o[n++]) return !1;
-    } else if (s = "", i !== o[n++]) return !1;
+      const c = G.exec(i), u = c ? c[1] : i, f = r ? l ? u.slice(2) + " " + s : s + " " + u.slice(2) : u;
+      for (let d = c ? Number(c[2]) : 1; d > 0; d--)
+        if (f !== o[e++]) return !1;
+    } else if (s = "", i !== o[e++]) return !1;
   }
-  return n === o.length;
+  return e === o.length;
 }
-function X(t) {
-  if (z.test(t)) return [];
+function q(t) {
+  if (L.test(t)) return [];
   if (/^\s*(?:\{|\[\s*(?:["\[\{\d\]-]|true|false|null))/.test(t)) {
-    const e = R(t);
-    if (e !== void 0) return e.length < t.length ? [e] : [];
-    if (!k.test(t)) return [];
+    const n = A(t);
+    if (n !== void 0) return n.length < t.length ? [n] : [];
+    if (!z.test(t)) return [];
   }
   const o = t.includes(`\r
 `) ? `\r
 ` : `
-`, r = t.endsWith(o) ? o : "", n = (r ? t.slice(0, -r.length) : t).split(o);
-  if (n.length < 2 || /\S[ \t]{2,}[$(+-]?\p{Nd}/u.test(t) || n.some((e) => /[\r\n]/.test(e))) return [];
-  const s = [], l = (e, c) => {
-    const u = e.join(o) + r;
-    u.length < t.length && J(e, n, c) && s.push(u);
-  }, i = n.map((e) => e.includes("  ") ? null : W.exec(e));
-  if (i.every((e) => e !== null) && (l(C(i, 1), !0), i.some((e, c) => c > 0 && e[2] === i[c - 1][2] && e[1] !== i[c - 1][1]) && l(C(i, 2), !0)), !t.includes("  (x") && n.every((e) => Y.test(e) || k.test(e)) && l(M(n, (e) => k.test(e)), !1), !t.includes("  (x") && /(?:: | - )(?:error|warning)\b/.test(t)) {
-    const e = I(n);
-    if (e) {
-      const c = e.join(o) + r;
+`, r = t.endsWith(o) ? o : "", e = (r ? t.slice(0, -r.length) : t).split(o);
+  if (e.length < 2 || /\S[ \t]{2,}[$(+-]?\p{Nd}/u.test(t) || e.some((n) => /[\r\n]/.test(n))) return [];
+  const s = [], l = (n, c) => {
+    const u = n.join(o) + r;
+    u.length < t.length && X(n, e, c) && s.push(u);
+  }, i = e.map((n) => n.includes("  ") ? null : I.exec(n));
+  if (i.every((n) => n !== null) && (l(E(i, 1), !0), i.some((n, c) => c > 0 && n[2] === i[c - 1][2] && n[1] !== i[c - 1][1]) && l(E(i, 2), !0)), !t.includes("  (x") && e.every((n) => Y.test(n) || z.test(n)) && l(S(e, (n) => z.test(n)), !1), !t.includes("  (x") && /(?:: | - )(?:error|warning)\b/.test(t)) {
+    const n = J(e);
+    if (n) {
+      const c = n.join(o) + r;
       c.length < t.length && s.push(c);
     }
   }
-  for (const e of D(n, o, r))
-    e.length < t.length && s.push(e);
+  for (const n of N(e, o, r))
+    n.length < t.length && s.push(n);
   return s;
 }
-const S = (t, o) => Number.isInteger(o) && o >= 1 && o <= y && (t.length <= o || t.length <= 2 * o && Array.from(t).length <= o), V = (t) => S(t, y) && t.includes(`
-`) && O(t);
-async function w(t, o, r) {
-  if (o.localProfile !== Z || !o.localMaxChars || !S(t, o.localMaxChars)) return null;
-  const n = N(o.localPolicy);
-  if (!n || r?.aborted || !t.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\u2028\u2029]|\||<\/?protect|<<tzm:ccr:|~~~|\x60|\{"tokemizer_columns":/iu.test(t) || t.includes("[[") && (!/^\s*[\[{]/.test(t) || R(t) === void 0) || /^(?:#!|---|\+\+\+ |diff --git |@@ |<\?xml|<!DOCTYPE|[ \t]*(?:import |from |def |class |\w+\s*=\s*["'[{]))/m.test(t) || /^[ \t]*(?:echo|printf|export|source|set|cd|[A-Z][a-z]+-[A-Z][A-Za-z]+)[ \t]+\S/m.test(t) || /^[ \t]*(?:select|insert|update|delete|create|alter|drop)[ \t]+.+;[ \t]*$/im.test(t) || /^\s*(?:%YAML[ \t]|[\w.-]+:[ \t]*\r?\n[ \t]+\S)/.test(t)) return null;
+const O = (t, o) => Number.isInteger(o) && o >= 1 && o <= k && (t.length <= o || t.length <= 2 * o && Array.from(t).length <= o), w = (t) => O(t, k) && t.includes(`
+`) && T(t);
+async function tt(t, o, r) {
+  if (o.localProfile !== j || !o.localMaxChars || !O(t, o.localMaxChars)) return null;
+  const e = Z(o.localPolicy);
+  if (!e || r?.aborted || !t.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\u2028\u2029]|\||<\/?protect|<<tzm:ccr:|~~~|\x60|\{"tokemizer_columns":/iu.test(t) || t.includes("[[") && (!/^\s*[\[{]/.test(t) || A(t) === void 0) || /^(?:#!|---|\+\+\+ |diff --git |@@ |<\?xml|<!DOCTYPE|[ \t]*(?:import |from |def |class |\w+\s*=\s*["'[{]))/m.test(t) || /^[ \t]*(?:echo|printf|export|source|set|cd|[A-Z][a-z]+-[A-Z][A-Za-z]+)[ \t]+\S/m.test(t) || /^[ \t]*(?:select|insert|update|delete|create|alter|drop)[ \t]+.+;[ \t]*$/im.test(t) || /^\s*(?:%YAML[ \t]|[\w.-]+:[ \t]*\r?\n[ \t]+\S)/.test(t)) return null;
   const [s, l] = t.trimStart().split(/\r?\n/, 2);
-  if (l && [",", "	", ";"].some((a) => s.includes(a) && l.includes(a) && s.split(a).every((m) => /^"?[A-Za-z_][\p{L}\p{N}_ .-]*"?$/u.test(m.trim())))) return null;
-  const i = L(t, n);
-  if (!i || i.text.length > y * 2) return null;
-  const { text: e, count: c } = i;
-  if (c && (z.test(t) || L(e, n)?.text !== e)) return null;
-  const u = z.test(e) ? e : T(e, n);
-  if (u === void 0) return null;
-  const g = new Set(X(u));
-  if (u !== e && g.add(u), !g.size && !c) return null;
-  const { countTokens: f, setMergeCacheSize: v } = await P();
+  if (l && [",", "	", ";"].some((a) => s.includes(a) && l.includes(a) && s.split(a).every((h) => /^"?[A-Za-z_][\p{L}\p{N}_ .-]*"?$/u.test(h.trim())))) return null;
+  const i = /* @__PURE__ */ new Set(), n = v(t, e, i);
+  if (!n || n.text.length > k * 2) return null;
+  const { text: c, count: u } = n;
+  if (u && (L.test(t) || v(c, e, i)?.text !== c)) return null;
+  const f = M(c, e);
+  if (f === void 0 || f !== c && L.test(c)) return null;
+  const d = new Set(q(f));
+  if (f !== c && d.add(f), !d.size && !u) return null;
+  const { countTokens: b, setMergeCacheSize: P } = await R();
   if (r?.aborted) return null;
-  v(256);
-  let x = e, _, d, p;
+  P(256);
+  let m = c, _, p, g;
   try {
-    _ = f(t), d = c ? f(e) : _, p = d;
-    for (const a of g) {
-      if (a.includes(t) || L(a, n)?.text !== a) continue;
-      const m = f(a);
-      m > 0 && m < Math.min(p, _) && (x = a, p = m);
+    _ = b(t), p = u ? b(c) : _, g = p;
+    for (const a of d) {
+      if (a.includes(t) || v(a, e, i)?.text !== a || M(a, e) !== a) continue;
+      const h = b(a);
+      h > 0 && h < Math.min(g, _) && (m = a, g = h);
     }
   } finally {
-    v(0);
+    P(0);
   }
-  if (r?.aborted || x === t || !p || d > 32768 || c > 8192) return null;
-  const b = {
+  if (r?.aborted || m === t || f !== c && m === c || !g || p > 32768 || u > 8192) return null;
+  const y = {
     status: "optimized",
-    optimized_output: x,
+    optimized_output: m,
     original_tokens: _,
-    optimized_tokens: p,
-    privacy_normalized_tokens: d,
-    token_savings: d - p,
+    optimized_tokens: g,
+    privacy_normalized_tokens: p,
+    token_savings: p - g,
     tokenizer: "cl100k_base",
     local: !0,
-    redaction_count: c,
-    representation: c ? "redacted" : "original",
-    canonical_applied: u !== e && x !== e,
-    ...c && { permitted_text: e }
+    redaction_count: u,
+    representation: u ? "redacted" : "original",
+    canonical_applied: f !== c && m !== c,
+    ...u && { permitted_text: c }
   };
-  return !b.token_savings || b.token_savings * 100 >= d * h.min_saving_percent ? b : null;
+  return !y.token_savings || y.token_savings * 100 >= p * x.min_saving_percent ? y : null;
 }
 export {
-  Z as localLogProfile,
-  V as localOutputCandidate,
-  w as prepareLocalPaste,
-  U as warmPasteTokenizer,
-  S as withinPasteLimit
+  j as localLogProfile,
+  w as localOutputCandidate,
+  tt as prepareLocalPaste,
+  V as warmPasteTokenizer,
+  O as withinPasteLimit
 };

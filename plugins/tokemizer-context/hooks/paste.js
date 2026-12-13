@@ -12,7 +12,7 @@ let review;
 let operation;
 let writing = false;
 let draft;
-let unchanged;
+let maximum = false;
 let copiedPaste;
 let automatic = false;
 let privacyOpen = false;
@@ -46,10 +46,9 @@ async function copyAccess(host, receipt, surface, signal) {
 function copied(text) {
     copiedPaste = { text: text.replaceAll("\r\n", "\n"), until: Date.now() + 30_000 };
 }
-async function prepare(host, surface, text, maximum = false) {
-    if (operation || review || !text.trim() || (unchanged?.text === text && draft?.maximum === maximum))
+async function prepare(host, surface, text) {
+    if (operation || review || !text.trim())
         return;
-    unchanged = undefined;
     source = text;
     if (text.includes("\0") || new TextEncoder().encode(text).length > MAX_BYTES) {
         redraw(host, pasteCopy.tooLarge);
@@ -69,27 +68,24 @@ async function prepare(host, surface, text, maximum = false) {
     if (action.retry.invalid)
         draft = undefined;
     if (result && "text" in result && result.key && result.copy) {
-        const receipt = { text: result.text, key: result.key, copy: result.copy, saved: result.saved ?? 0, input: result.input ?? 0,
+        review = { text: result.text, key: result.key, copy: result.copy, saved: result.saved ?? 0, input: result.input ?? 0,
+            unchanged: "unchanged" in result && result.unchanged === true,
             output: result.output, redactions: result.redactions,
             representation: result.original ? "original" : "redacted" };
-        if ("unchanged" in result && result.unchanged)
-            unchanged = receipt;
-        else
-            review = receipt;
-        redraw(host, unchanged ? pasteCopy.unchanged : "");
+        redraw(host, "");
         return;
     }
     redraw(host, failureMessage(result && "reason" in result ? result.reason : undefined));
 }
 async function copy(host, surface, prepared, text = prepared.text) {
-    if (operation || (review !== prepared && unchanged !== prepared))
+    if (operation || review !== prepared)
         return;
     const current = begin(host, pasteCopy.checking);
     const failure = await copyAccess(host, prepared, surface, current.signal);
     if (operation !== current)
         return;
     if (failure) {
-        operation = review = unchanged = undefined;
+        operation = review = undefined;
         if (failure === pasteCopy.expired)
             draft = undefined;
         redraw(host, failure);
@@ -118,7 +114,8 @@ async function copy(host, surface, prepared, text = prepared.text) {
 }
 export function resetPaste() {
     operation?.abort();
-    operation = review = unchanged = undefined;
+    operation = review = undefined;
+    maximum = automatic === "maximum";
     writing = false;
     source = status = "";
     privacyOpen = false;
@@ -126,6 +123,7 @@ export function resetPaste() {
 }
 export function setAutomatic(enabled) {
     automatic = enabled === "maximum" ? "maximum" : enabled === true;
+    maximum = automatic === "maximum";
     if (!automatic)
         auto?.abort();
 }
@@ -209,52 +207,38 @@ export function renderPaste(host, event) {
     const receipt = review;
     const current = operation;
     const rows = [];
+    const changeMode = async (enabled, max) => {
+        try {
+            if (enabled || automatic) {
+                const choice = enabled && max ? "maximum" : enabled;
+                await host.saveAutomatic(choice);
+                setAutomatic(choice);
+            }
+            maximum = max;
+            host.invalidate();
+        }
+        catch {
+            redraw(host, "Could not save this setting. Try again.");
+        }
+    };
     if (!current && !receipt) {
+        rows.push(Box({ flexDirection: "row", gap: 1, children: [
+                Text({ children: ["Reduction"] }),
+                Button({ key: "maximum", label: maximum ? "Max (server)" : "Standard",
+                    onPress: () => changeMode(Boolean(automatic), !maximum) }),
+            ] }));
         rows.push(Input({
             key: "paste", label: pasteCopy.source, rows: 3, autoFocus: true, value: source,
             submitLabel: pasteCopy.optimize,
             onInput: text => {
                 if (operation)
                     return;
-                const changed = Boolean(source.trim()) !== Boolean(text.trim());
                 source = text;
-                if ((unchanged && unchanged.text !== text) || status === pasteCopy.redactionBlocked) {
-                    unchanged = undefined;
+                if (status)
                     redraw(host, "");
-                }
-                else if (changed)
-                    host.invalidate();
             },
             onSubmit: text => { void prepare(host, event.surface, text); },
         }));
-        if (source.trim() && !(unchanged && draft?.maximum)) {
-            rows.push(Button({ key: "maximum", label: pasteCopy.optimizeMax, onPress: () => prepare(host, event.surface, source, true) }));
-        }
-        rows.push(Text({ children: [pasteCopy.cost] }));
-        const changeAutomatic = async (enabled) => {
-            try {
-                await host.saveAutomatic(enabled);
-                setAutomatic(enabled);
-                host.invalidate();
-            }
-            catch {
-                redraw(host, "Could not save this setting. Try again.");
-            }
-        };
-        rows.push(Button({ key: "automatic", label: (automatic ? "[x] " : "[ ] ") + pasteCopy.automatic,
-            onPress: () => changeAutomatic(!automatic) }));
-        if (automatic)
-            rows.push(Button({ key: "automatic-max", label: (automatic === "maximum" ? "[x] " : "[ ] ") + "Max on paste",
-                onPress: () => changeAutomatic(automatic === "maximum" ? true : "maximum") }));
-        rows.push(Button({ key: "privacy", label: pastePrivacy.title, onPress: () => { privacyOpen = !privacyOpen; host.invalidate(); } }));
-        if (privacyOpen)
-            rows.push(Text({ children: [pastePrivacy.rules, "\n", pastePrivacy.processing, "\n", pastePrivacy.policyUrl,
-                    "\n", pastePrivacy.settings, "\n", pastePrivacy.settingsUrl] }));
-        if (unchanged) {
-            const original = unchanged;
-            rows.push(Button({ key: "copy-original", label: pasteCopy.copyOriginal, variant: "primary",
-                onPress: () => copy(host, event.surface, original) }));
-        }
     }
     if (status)
         rows.push(Text({ children: [status] }));
@@ -275,13 +259,9 @@ export function renderPaste(host, event) {
                 Button({ key: "edit", label: pasteCopy.edit, onPress: () => { review = undefined; redraw(host, ""); } }),
                 Button({ key: "copy", label: pasteCopy.copy, variant: "primary", onPress: () => copy(host, event.surface, receipt) }),
             ] }));
-        rows.push(Text({ children: [reviewSavings(receipt)] }));
-        if (receipt.saved === 0)
+        rows.push(Text({ children: [receipt.unchanged ? pasteCopy.unchanged : reviewSavings(receipt)] }));
+        if (!receipt.unchanged && receipt.saved === 0)
             rows.push(Text({ children: [pasteCopy.planUsage] }));
-        if (receipt.representation === "original" && draft) {
-            const original = draft.text;
-            rows.push(Button({ key: "original", label: pasteCopy.copyOriginal, onPress: () => copy(host, event.surface, receipt, original) }));
-        }
     }
     if (receipt) {
         // One drawing holds 100,000 characters; the pane scrolls, and Copy always has the whole text.
@@ -289,6 +269,24 @@ export function renderPaste(host, event) {
         rows.push(Code({ source: visible }));
         if (visible.length < receipt.text.length)
             rows.push(Text({ children: ["Copy has the full text."] }));
+    }
+    if (!current) {
+        const actions = [];
+        if (!receipt) {
+            actions.push(Button({ key: "automatic", label: (automatic ? "[x] " : "[ ] ") + pasteCopy.automatic,
+                onPress: () => changeMode(!automatic, maximum) }));
+        }
+        else if (!receipt.unchanged && receipt.representation === "original" && draft) {
+            const original = draft.text;
+            actions.push(Button({ key: "original", label: pasteCopy.copyOriginal, onPress: () => copy(host, event.surface, receipt, original) }));
+        }
+        actions.push(Button({ key: "privacy", label: pastePrivacy.title, onPress: () => { privacyOpen = !privacyOpen; host.invalidate(); } }));
+        rows.push(Box({ flexDirection: "row", gap: 1, children: actions }));
+        if (!receipt)
+            rows.push(Text({ children: [pasteCopy.cost] }));
+        if (privacyOpen)
+            rows.push(Text({ children: [pastePrivacy.rules, "\n", pastePrivacy.processing, "\n", pastePrivacy.policyUrl,
+                    "\n", pastePrivacy.settings, "\n", pastePrivacy.settingsUrl] }));
     }
     return Box({ flexDirection: "column", children: rows });
 }
