@@ -1,7 +1,7 @@
-import { AgentApiError } from "./shared/api.js";
-import { contract } from "./shared/contract.js";
+import { AgentApiError, makeLocalRelease } from "./shared/api.js";
+import { contract, LOCAL_LOG_HARD_MAX_CHARS, MIN_AUTO_REMOTE_CHARS } from "./shared/contract.js";
 import { classifyItem, commitFailure, decideDelivery } from "./shared/delivery.js";
-import { localLogProfile, prepareLocalLog, sufficientLocalSaving } from "./shared/reduce.js";
+import { localOutputCandidate, prepareLocalPaste, withinPasteLimit } from "./shared/reduce.js";
 import { createToolRegistry } from "./shared/tools.js";
 import { uid, sha, ORIGIN } from "./session.js";
 import { clearBashRecovery, latestBashHandle, recoverBash } from "./recovery.js";
@@ -58,11 +58,14 @@ export function registry(openSession) {
         } });
 }
 const skip = new Map();
-export async function prepareItem(openSession, { input, text, signal, approval, file, expires, capability, callId, operationId = uid(), explicit = false, onDenied = () => { }, retry = {} }) {
+export async function prepareItem(openSession, { input, text, signal, approval, file, expires, capability, callId, operationId = uid(), explicit = false, maximum = false, onDenied = () => { }, retry = {} }) {
     const strict = !!approval?.strict;
     let original = true, outcome = { kind: "not_attempted" }, why = "error", active = true;
     let recovery;
-    let item = classifyItem({ inScope: true, chars: text.length, bytes: new TextEncoder().encode(text).length, qualifiesBelowGate: explicit });
+    const canTryLocal = !maximum && !file && (input === "output" ? localOutputCandidate(text) :
+        (input === "prompt" || explicit) && withinPasteLimit(text, LOCAL_LOG_HARD_MAX_CHARS));
+    const chars = Array.from(text).length;
+    let item = classifyItem({ inScope: true, chars, bytes: new TextEncoder().encode(text).length, qualifiesBelowGate: explicit || input === "prompt" || canTryLocal });
     const decision = () => {
         const d = decideDelivery(item, strict, outcome);
         return d.kind === "deliver" ? { text: d.text, original, saved: retry.saved || 0, input: retry.input || 0,
@@ -70,15 +73,9 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
             ? { text, original: true, unchanged: true, copy: retry.copy, key: retry.key, saved: 0 } : { reason: why, original: false };
     };
     const live = () => active && !signal.aborted && Date.now() < expires;
-    async function work() {
-        if (!live() || !text.trim() || item === "too_large")
+    async function work(allowLocal = true) {
+        if (!live() || !text.trim() || item === "too_large" || item === "below_gate")
             return;
-        const local = (input === "output" || explicit) && !file && text.length <= 8192 ? await prepareLocalLog(text, signal) : null;
-        if (item === "below_gate") {
-            if (!local || !sufficientLocalSaving(local))
-                return;
-            item = "eligible";
-        }
         const s = await openSession(), key = await s.identity();
         if (!key) {
             why = "signed_out";
@@ -107,11 +104,14 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
         const cache = key + ":" + capability;
         if (!explicit && (skip.get(cache) ?? 0) > Date.now())
             return;
-        const { api, info } = await s.access(expires, capability);
+        const localChars = canTryLocal && allowLocal && !retry.sealed ? chars : 0;
+        const { api, info } = await s.access(expires, capability, !localChars && (canTryLocal || explicit), signal, localChars);
         if (!await current())
             return;
-        if (retry.key && retry.key !== key)
+        if (retry.key && retry.key !== key) {
+            retry.invalid = true;
             return;
+        }
         retry.key = key;
         retry.copy = info.copyVersion;
         const planned = retry.sealed;
@@ -124,23 +124,33 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
             release = { sealed: planned };
         }
         else {
-            if (info.localProfile === localLogProfile && local && sufficientLocalSaving(local)) {
-                const body = local.optimized_output;
-                release = { local: { text: body, receipt: { profile: localLogProfile, policy_version: info.policyVersion, input_tokens: local.original_tokens, delivered_tokens: local.optimized_tokens, input_bytes: new TextEncoder().encode(text).length, input_sha256: await sha(text), output_sha256: await sha(body) } } };
-                retry.saved = local.token_savings;
-                retry.input = local.original_tokens;
+            const candidate = !retry.local && allowLocal && canTryLocal ? await prepareLocalPaste(text, info, signal) : null;
+            if (retry.local || candidate) {
+                original = retry.local ? !retry.local.receipt.redaction_count : candidate.representation === "original";
+                if (!original) {
+                    onDenied();
+                    outcome = { kind: "discarded", originalAvailable: false };
+                }
+                release = { local: retry.local ?? await makeLocalRelease(text, candidate, info) };
+                retry.saved = release.local.receipt.permitted_tokens - release.local.receipt.delivered_tokens;
+                retry.input = release.local.receipt.input_tokens;
+                if (explicit)
+                    retry.local = release.local;
             }
             else {
-                if (!explicit && text.length < 2000) {
+                if (input === "output" && chars < MIN_AUTO_REMOTE_CHARS) {
                     item = "below_gate";
+                    why = "no_reduction";
                     return;
                 }
                 if (!await current())
                     return;
                 const lang = input === "read" && (file?.endsWith(".tsx") ? "tsx" : file?.endsWith(".ts") ? "typescript" : file?.endsWith(".py") ? "python" : undefined);
-                const p = await api.prepare({ text, capability, operationId, deadlineAt: expires, ...(explicit ? { policy: "strict_shrink" } : {}), ...(lang ? { representation: "outline", language: lang } : {}) });
+                const p = await api.prepare({ text, capability, operationId, deadlineAt: expires, signal, ...(explicit ? { policy: "strict_shrink", maximum } : {}), ...(lang ? { representation: "outline", language: lang } : {}) });
                 if (p.kind !== "sealed") {
                     why = p.kind === "blocked" && p.reason === "error" || p.kind === "no_reduction" && !p.originalPermitted ? "redacted" : p.reason ?? "no_reduction";
+                    if (explicit && p.kind === "no_reduction" && p.originalPermitted && p.cardResult?.copy_version)
+                        retry.copy = p.cardResult.copy_version;
                     if (!explicit && ["quota", "signed_out", "paused"].includes(why))
                         skip.set(cache, Date.now() + 300000);
                     outcome = p.kind === "no_reduction" ? { kind: "no_reduction", originalPermitted: p.originalPermitted } : p.kind === "blocked" ? { kind: "blocked" } : { kind: "prepare_failed" };
@@ -162,20 +172,34 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
         outcome = { kind: "discarded", originalAvailable: original };
         if (!await current())
             return;
-        // The permitted local profile is lossless and rejects redaction-sensitive input. The server
-        // validates its policy-bound receipt before release; recovery must revalidate that profile.
+        // Recovery is only for unmasked sources and must revalidate the same profile.
         const profile = release.local?.receipt.profile;
         const exactAuthorized = release.sealed?.policyVersion === info.policyVersion || (!!profile && profile === info.localProfile);
         const recoveryBefore = (!explicit && input === "output" && sid && original && exactAuthorized && approval?.inputs.includes("recovery")) ? await s.approvals.status(s.cwd) : null;
-        const body = { ...release, capability, deadlineAt: expires };
+        const body = { ...release, capability, deadlineAt: expires, signal };
         let r = await api.commit(operationId, body);
-        if (!explicit && r.kind === "failed" && await current())
+        if (!explicit && r.kind === "failed" && r.reason !== "local_limit_changed" && await current())
             r = await api.commit(operationId, body);
+        if (r.kind !== "released" && ["local_limit_changed", "local_policy_changed"].includes(r.reason) && release.local && await current()) {
+            delete retry.local;
+            if (r.reason === "local_policy_changed")
+                onDenied();
+            if (input === "output" && chars < MIN_AUTO_REMOTE_CHARS) {
+                outcome = { kind: "blocked" };
+                return;
+            }
+            outcome = { kind: "not_attempted" };
+            return work(false);
+        }
         if (r.kind !== "released") {
             why = r.reason;
             if (!explicit && ["quota", "signed_out", "paused"].includes(why))
                 skip.set(cache, Date.now() + 300000);
+            if (r.kind === "denied" && !["quota", "signed_out", "paused"].includes(why))
+                retry.invalid = true;
             outcome = commitFailure(r, original);
+            if (outcome.failure === "denied")
+                onDenied();
             return;
         }
         if (await current()) {
@@ -185,6 +209,8 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
             }
             if (!live())
                 return;
+            if (explicit && r.cardResult?.copy_version)
+                retry.copy = r.cardResult.copy_version;
             if (explicit && typeof r.cardResult?.optimized_tokens === "number")
                 retry.output = r.cardResult.optimized_tokens;
             if (explicit && typeof r.cardResult?.redaction_count === "number")
@@ -197,8 +223,11 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
         await within(work(), expires);
     }
     catch (error) {
-        if (error instanceof AgentApiError)
+        if (error instanceof AgentApiError) {
             why = error.reason;
+            if (error.denied)
+                onDenied();
+        }
         else if (Date.now() >= expires && !signal.aborted)
             why = "timeout";
     }
@@ -216,6 +245,6 @@ export async function checkCopy(openSession, key, copy, capability, signal) {
         throw new AgentApiError("signed_out");
     if (current !== key)
         return false;
-    const a = await s.access(Date.now() + 8000, capability, true);
+    const a = await s.access(Date.now() + 8000, capability, true, signal);
     return a.key === key && a.info.copyVersion === copy && !signal.aborted;
 }

@@ -8,7 +8,7 @@ export function loadLogTokenizer() {
         tokenSplitRegex: CL100K_TOKEN_SPLIT_REGEX,
         mergeCacheSize: 0,
     });
-    // The shared reducer accepts ASCII logs and excludes the pipe in every special token.
+    // The shared reducer excludes the pipe in every special token.
     return {
         countTokens: (text) => encoding.countNative(text),
         setMergeCacheSize: (size) => encoding.setMergeCacheSize(size),

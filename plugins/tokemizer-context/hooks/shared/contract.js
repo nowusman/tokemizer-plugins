@@ -1,19 +1,21 @@
 /** Shared, serializable copy and thresholds for local and hosted integrations. */
-export const MIN_AUTO_REMOTE_CHARS = 2_000;
+import profile from "./paste-log-profile.js";
+export const LOCAL_LOG_DEFAULT_MAX_CHARS = profile.default_max_chars;
+export const LOCAL_LOG_HARD_MAX_CHARS = profile.hard_max_chars;
+// Admission threshold for cloud-only automatic context hooks.
+export const MIN_AUTO_REMOTE_CHARS = 1001;
 export const MAX_BYTES = 200_000;
 export const PREPARE_DEADLINE_MS = 3_000;
 export const PASTE_DEADLINE_MS = 8_000;
 export const RECHECK_AFTER_MS = 300_000;
-export const LOCAL_LOG_MAX_BYTES = 8_192;
-export const LOCAL_LOG_MIN_SAVING = 0.20;
-export const CHROME_DIAGNOSTIC_MIN_CHARS = 800;
-export const CHROME_DIAGNOSTIC_MIN_LINES = 12;
+export const LOCAL_POLICY_TTL_MS = 60_000;
+export const LOCAL_LOG_MIN_SAVING = profile.min_saving_percent / 100;
 export const DEFAULT_INPUTS = ["output", "read", "recovery"];
-export const REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error"];
+export const REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error", "local_limit_changed", "local_policy_changed"];
 export const contract = {
-    version: "0.2.7",
+    version: "0.2.8",
     constants: { MIN_AUTO_REMOTE_CHARS, MAX_BYTES, PREPARE_DEADLINE_MS, PASTE_DEADLINE_MS, RECHECK_AFTER_MS,
-        LOCAL_LOG_MAX_BYTES, LOCAL_LOG_MIN_SAVING, CHROME_DIAGNOSTIC_MIN_CHARS, CHROME_DIAGNOSTIC_MIN_LINES },
+        LOCAL_LOG_DEFAULT_MAX_CHARS, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_LOG_MIN_SAVING },
     defaultInputs: DEFAULT_INPUTS,
     reasonCodes: REASON_CODES,
     notices: {

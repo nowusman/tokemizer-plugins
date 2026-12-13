@@ -1,4 +1,24 @@
-import { contract, MAX_BYTES, PREPARE_DEADLINE_MS } from "./contract.js";
+import { contract, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_POLICY_TTL_MS, MAX_BYTES, PREPARE_DEADLINE_MS } from "./contract.js";
+import { localLogProfile, withinPasteLimit } from "./reduce.js";
+import { draftDigest as digestText, isRedactionOnlyReceipt, localReceipt } from "./agent-draft-receipt.js";
+export const MAX_DRAFT_DELIVERED_TOKENS = 32_768;
+// A snapshot can start a local computation only. It never authorizes a copy, upload or release.
+export function createLocalPasteCache() {
+    let grant;
+    return {
+        get(identity, text) {
+            const age = grant ? Date.now() - grant.at : -1;
+            if (grant?.identity === identity && age >= 0 && age < LOCAL_POLICY_TTL_MS &&
+                withinPasteLimit(text, grant.info.localMaxChars ?? 0))
+                return grant.info;
+        },
+        remember(identity, info) {
+            if (info !== grant?.info)
+                grant = { identity, info, at: Date.now() };
+        },
+        clear() { grant = undefined; },
+    };
+}
 const hash = (x) => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
 const integer = (x) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const name = (s) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(s);
@@ -52,6 +72,12 @@ function saved(headers) {
 function paused(headers) {
     return (headers.get("X-Tokemizer-Paused") ?? "").split(",").map(s => s.trim()).filter(Boolean);
 }
+export function localLogLimit(headers) {
+    const value = headers.get("X-Tokemizer-Local-Log-Max-Chars");
+    if (value && /^[0-9]+$/.test(value) && Number(value) >= 1 && Number(value) <= LOCAL_LOG_HARD_MAX_CHARS) {
+        return Number(value);
+    }
+}
 function rejected(status, body) {
     const d = object(body.detail ?? body);
     if (body.original_available === false || object(body.preparation_receipt).representation === "redacted" || d.original_available === false ||
@@ -60,6 +86,10 @@ function rejected(status, body) {
     if (["privacy_conflict", "unsafe_input", "policy_changed", "operation_conflict", "local_reduction_rejected"].includes(String(d.reason))) {
         return new AgentApiError("error", true);
     }
+    if (status === 422 && d.reason === "local_limit_changed")
+        return new AgentApiError("local_limit_changed");
+    if (status === 422 && d.reason === "local_policy_changed")
+        return new AgentApiError("local_policy_changed", true);
     if (d.reason === "paused")
         return new AgentApiError("paused");
     if (d.reason === "expired")
@@ -71,10 +101,6 @@ function rejected(status, body) {
     if (status === 408 || status === 504)
         return new AgentApiError("timeout");
     return new AgentApiError("error", d.status === "blocked" || [404, 409, 422].includes(status));
-}
-function digestText(text) {
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
-        .then(buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join(""));
 }
 export function createAgentTransport(io, options) {
     const origin = new URL(options.origin);
@@ -90,7 +116,7 @@ export function createAgentTransport(io, options) {
         const u = new URL(target, origin);
         if (u.origin !== origin.origin || u.username || u.password || u.hash ||
             !(u.pathname === endpoint || u.pathname === endpoint + "/commit") ||
-            [...u.searchParams].some(([k, v]) => k === "site" ? !name(v) : !["commit", "remove_pii"].includes(k) || !["true", "false"].includes(v))) {
+            [...u.searchParams].some(([k, v]) => k === "site" ? !name(v) : !["local_policy", "remove_pii"].includes(k) || !["true", "false"].includes(v))) {
             throw new AgentApiError("unsupported", true);
         }
         const h = new Headers(headers);
@@ -158,11 +184,12 @@ export function createAgentApi(io, options) {
     }
     return {
         async access(deadlineAt = io.now() + PREPARE_DEADLINE_MS, removePii, signal) {
-            const { response } = await request("?commit=true" + (removePii === undefined ? "" : "&remove_pii=" + String(removePii)), deadlineAt, undefined, undefined, signal);
+            const { response, data } = await request("?local_policy=true" + (removePii === undefined ? "" : "&remove_pii=" + String(removePii)), deadlineAt, undefined, undefined, signal);
             const h = response.headers, account = h.get("X-Tokemizer-Account"), policyVersion = h.get("X-Tokemizer-Policy-Version"), copyVersion = h.get("X-Tokemizer-Draft-Copy-Version"), localProfile = h.get("X-Tokemizer-Local-Log-Profile");
-            if (response.status !== 204 || !hash(account) || !hash(policyVersion) || !hash(copyVersion))
+            if (![200, 204].includes(response.status) || !hash(account) || !hash(policyVersion) || !hash(copyVersion))
                 throw new AgentApiError("unsupported");
-            return { account, policyVersion, copyVersion, savedToday: saved(h), paused: paused(h), ...(localProfile && { localProfile }) };
+            return { account, policyVersion, copyVersion, savedToday: saved(h), paused: paused(h), localProfile: localProfile ?? undefined,
+                localMaxChars: localLogLimit(h), ...(data.local_policy ? { localPolicy: data.local_policy } : {}) };
         },
         async prepare(input) {
             const { operationId, capability, deadlineAt, text } = input;
@@ -170,20 +197,23 @@ export function createAgentApi(io, options) {
                 return { kind: "failed", reason: "unsupported" };
             if (new TextEncoder().encode(text).length > MAX_BYTES)
                 return { kind: "failed", reason: "too_large" };
-            if (input.budget !== undefined && (!integer(input.budget) || input.budget < 1 || input.budget > 32768))
+            if (input.budget !== undefined && (!integer(input.budget) || input.budget < 1 || input.budget > MAX_DRAFT_DELIVERED_TOKENS))
                 return { kind: "failed", reason: "unsupported" };
             try {
-                // Use allow-listed fields only. OAuth DraftInput forbids extra fields and supplies these server-side.
+                // Use allow-listed fields; the OAuth route enforces the same draft contract.
                 const { data, response } = await request("", deadlineAt, { prompt: text, deferred_delivery: true,
                     draft_request_id: operationId, draft_policy: input.policy ?? "context", capability, ...(input.removePii !== undefined && { remove_pii: input.removePii }),
                     ...(input.representation && { representation: input.representation, language: input.language }),
                     ...(input.exact && { content_hint: "pure_code" }), ...(input.budget && { max_delivered_tokens: input.budget }),
                     ...(!oauth && { pre_send: true, prompt_retention: false, optimization_mode: "conservative",
-                        compression_contract: "equivalent_compression", deadline_ms: Math.max(25, Math.floor(deadlineAt - io.now())) }) }, capability, input.signal);
+                        compression_contract: "equivalent_compression", deadline_ms: Math.max(25, Math.floor(deadlineAt - io.now())) }),
+                    ...(input.maximum && { optimization_mode: "maximum" }) }, capability, input.signal);
                 const r = object(data.preparation_receipt);
                 const matches = r.draft_request_id === operationId && hash(r.policy_version);
+                const redactionOnly = isRedactionOnlyReceipt(r);
                 if (data.status === "optimized" && !("optimized_output" in data) && data.operation_id === operationId &&
-                    matches && hash(r.operation_id) && hash(r.source_version) && (r.representation !== "original" || r.source_version === await digestText(text)) && r.status === "optimized" && integer(r.saved_tokens) && r.saved_tokens > 0 &&
+                    matches && hash(r.operation_id) && hash(r.source_version) && (r.representation !== "original" || r.source_version === await digestText(text)) &&
+                    r.status === "optimized" && integer(r.saved_tokens) && (r.saved_tokens > 0 || redactionOnly && r.source_version !== await digestText(text)) &&
                     typeof data.release_token === "string" && data.release_token && typeof data.original_available === "boolean" &&
                     r.representation === (data.original_available ? "original" : "redacted")) {
                     if (input.signal?.aborted)
@@ -217,13 +247,17 @@ export function createAgentApi(io, options) {
             try {
                 let receipt;
                 if (local) {
-                    const { profile, policy_version, input_tokens, delivered_tokens, input_bytes, input_sha256, output_sha256 } = local.receipt;
-                    if (!hash(policy_version) || !hash(input_sha256) || !hash(output_sha256) ||
-                        !integer(input_tokens) || !integer(delivered_tokens) || !integer(input_bytes) ||
-                        !(delivered_tokens > 0 && delivered_tokens < input_tokens && input_tokens <= input_bytes) ||
+                    const { profile, policy_version, copy_version, input_chars, input_bytes, input_tokens, permitted_tokens, delivered_tokens, redaction_count, canonical_applied, input_sha256, permitted_sha256, output_sha256 } = local.receipt;
+                    if (![policy_version, copy_version, input_sha256, permitted_sha256, output_sha256].every(hash) ||
+                        ![input_chars, input_bytes, input_tokens, permitted_tokens, delivered_tokens, redaction_count].every(integer) ||
+                        typeof canonical_applied !== "boolean" ||
+                        !(delivered_tokens > 0 && delivered_tokens <= permitted_tokens && input_tokens <= input_bytes) ||
+                        (redaction_count > 0) !== (input_sha256 !== permitted_sha256) ||
+                        (delivered_tokens === permitted_tokens ? !redaction_count || permitted_sha256 !== output_sha256 : delivered_tokens >= input_tokens) ||
                         await digestText(local.text) !== output_sha256)
                         return { kind: "denied", reason: "unsupported" };
-                    receipt = { profile, policy_version, input_tokens, delivered_tokens, input_bytes, input_sha256, output_sha256 };
+                    receipt = { profile, policy_version, copy_version, input_chars, input_bytes, input_tokens, permitted_tokens,
+                        delivered_tokens, redaction_count, canonical_applied, input_sha256, permitted_sha256, output_sha256 };
                 }
                 const { data, response } = await request("/commit", deadlineAt, { operation_id: operationId, capability,
                     ...(sealed && { release_token: sealed.releaseToken }), ...(receipt && { local: receipt }) }, capability, input.signal);
@@ -233,19 +267,40 @@ export function createAgentApi(io, options) {
                         r.policy_version !== sealed.policyVersion || h.get("X-Tokemizer-Policy-Version") !== sealed.policyVersion ||
                         !hash(sealed.sourceVersion) || r.source_version !== sealed.sourceVersion || !hash(sealed.receiptOperation) || r.operation_id !== sealed.receiptOperation ||
                         r.representation !== (sealed.originalAvailable ? "original" : "redacted") || r.saved_tokens !== sealed.savedTokens ||
-                        typeof data.optimized_output !== "string" || !data.optimized_output.trim())
+                        typeof data.optimized_output !== "string" || !data.optimized_output.trim() ||
+                        (sealed.savedTokens === 0 && (!isRedactionOnlyReceipt(r) || await digestText(data.optimized_output) !== sealed.sourceVersion)))
                         return { kind: "denied", reason: "unsupported" };
+                    if (input.signal?.aborted)
+                        throw new AgentApiError("timeout", true);
                     return { kind: "released", text: data.optimized_output, savedToday: saved(h), ...cardProjection(data, h, true) };
                 }
                 if (!local || data.status !== "committed" || h.get("X-Tokemizer-Policy-Version") !== local.receipt.policy_version)
                     return { kind: "denied", reason: "unsupported" };
-                return { kind: "released", text: local.text, savedToday: saved(h) };
+                const proof = local.receipt;
+                if (h.get("X-Tokemizer-Draft-Copy-Version") !== proof.copy_version)
+                    return { kind: "denied", reason: "unsupported" };
+                const counts = { original_tokens: proof.input_tokens, privacy_normalized_tokens: proof.permitted_tokens,
+                    redaction_count: proof.redaction_count, optimized_tokens: proof.delivered_tokens, token_savings: proof.permitted_tokens - proof.delivered_tokens };
+                const card = cardProjection({
+                    ...counts, optimized_output: local.text, preparation_receipt: {
+                        schema_version: 1, draft_request_id: operationId, operation_id: operationId, source_version: proof.permitted_sha256,
+                        policy_version: proof.policy_version, status: "optimized", reason: counts.token_savings ? "reduced" : "privacy_normalized",
+                        representation: proof.redaction_count ? "redacted" : "original",
+                        input_tokens: counts.original_tokens, permitted_tokens: counts.privacy_normalized_tokens,
+                        delivered_tokens: counts.optimized_tokens, saved_tokens: counts.token_savings, tokenizer: "cl100k_base", estimated: false,
+                    },
+                }, h, true);
+                return { kind: "released", text: local.text, savedToday: saved(h), ...card };
             }
             catch (e) {
                 const err = e instanceof AgentApiError ? e : new AgentApiError("error");
-                const transient = !err.denied && ["offline", "timeout", "error"].includes(err.reason);
+                const transient = !err.denied && ["offline", "timeout", "error", "local_limit_changed"].includes(err.reason);
                 return { kind: transient ? "failed" : "denied", reason: err.reason };
             }
         },
     };
+}
+export async function makeLocalRelease(source, candidate, access) {
+    return { text: candidate.optimized_output,
+        receipt: await localReceipt(source, candidate, localLogProfile, access.policyVersion, access.copyVersion) };
 }

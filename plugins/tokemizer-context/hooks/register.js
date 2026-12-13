@@ -2,6 +2,7 @@ import "./web.js";
 import { rememberBash, clearBashRecovery } from "./recovery.js";
 import { catchPaste, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAutomatic } from "./paste.js";
 import { pasteCopy } from "./shared/paste-copy.js";
+import { warmPasteTokenizer } from "./shared/reduce.js";
 import { normalized, privateStores } from "./private-store.js";
 import { createSession, ORIGIN, uid } from "./session.js";
 import { command, prepareItem, registry, WINDOWS_PATH, within, workspaceApproval } from "./setup.js";
@@ -14,8 +15,6 @@ const READ_HEADER = "<system-reminder>\nCalled the Read tool with the following 
 const READ_BODY = "<system-reminder>\nResult of calling the Read tool:\n";
 const REMINDER_END = "\n</system-reminder>";
 const MAX_DENIAL_CHARS = 4096;
-const MIN_AUTO_REMOTE_CHARS = 2_000;
-const MAX_BYTES = 200_000;
 const PREPARE_DEADLINE_MS = 3_000;
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
 // The `agent_capabilities.json` row the publisher pauses for each input.
@@ -89,15 +88,15 @@ function requestTokemizer($, route, method, headers, body) {
         case "GET /api/mcp/agent/drafts":
         case "POST /api/mcp/agent/drafts":
             return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts", { method, headers, body, redirect: "manual", timeoutMs: 8000 });
-        case "GET /api/mcp/agent/drafts?commit=true":
-            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts?commit=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
+        case "GET /api/mcp/agent/drafts?local_policy=true":
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts?local_policy=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
         case "POST /api/mcp/agent/drafts/commit":
             return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts/commit", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
         case "GET /api/v1/optimize":
         case "POST /api/v1/optimize":
             return $.http.fetch("https://www.tokemizer.com/api/v1/optimize", { method, headers, body, redirect: "manual", timeoutMs: 8000 });
-        case "GET /api/v1/optimize?commit=true":
-            return $.http.fetch("https://www.tokemizer.com/api/v1/optimize?commit=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
+        case "GET /api/v1/optimize?local_policy=true":
+            return $.http.fetch("https://www.tokemizer.com/api/v1/optimize?local_policy=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
         case "POST /api/v1/optimize/commit":
             return $.http.fetch("https://www.tokemizer.com/api/v1/optimize/commit", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
         case "POST /api/mcp/agent/oauth/device_authorization":
@@ -155,6 +154,7 @@ function sessionFor($) {
 function pasteHost($) {
     return {
         openSession: sessionFor($),
+        openPaste: () => openPaste($),
         close: options => $.ui.close(options),
         copy: options => $.ui.copy(options),
         resolve: event => $.ui.resolve(event),
@@ -165,7 +165,9 @@ function pasteHost($) {
 }
 async function openPaste($) {
     const opened = await $.ui.open({ id: "tokemizer-paste", title: pasteCopy.title, focus: true, closeOnEscape: true, rows: 10 });
-    return opened.isPlaced ? {} : { text: "Open Tokemizer Paste in an interactive Claude Code session." };
+    if (opened.isPlaced)
+        void warmPasteTokenizer().catch(() => { });
+    return opened.isPlaced;
 }
 function savedLine() {
     return saved && !paused ? `Tokemizer · ${saved.toLocaleString("en-US")} saved` : undefined;
@@ -303,7 +305,7 @@ async function strictFor($, input) {
     const approval = await workspaceApproval(sessionFor($));
     return covers(approval, input) && approval.strict;
 }
-async function prepare($, input, text, signal, approval, showStatus = false, file, expires = Date.now() + PREPARE_DEADLINE_MS, callId) {
+async function prepare($, input, text, signal, approval, file, expires = Date.now() + PREPARE_DEADLINE_MS, callId) {
     const prepared = await prepareItem(sessionFor($), { input, text, signal, approval, file, expires, callId, capability: CAPABILITY[input] });
     if ("text" in prepared && prepared.text !== text)
         void refreshSaved($).catch(() => { });
@@ -335,7 +337,7 @@ async function callTokemizerTool($, name, args, signal) {
 }
 export function register(on) {
     on("session.start", async ($, event, next) => {
-        holdsPasteOriginal("");
+        resetPaste();
         setAutomatic(await $.store.get("automaticPaste"));
         await $.command.register({ name: "tokemizer", description: "Tokemizer status, on, on all, off, revoke, login, logout or paste" });
         for (const t of await registry(sessionFor($)).list())
@@ -349,7 +351,7 @@ export function register(on) {
             return continueClaudeCommand(tokemizerCommand);
         const action = tokemizerCommand.args.trim().replace(/\s+/gu, " ");
         if (action === "paste")
-            return openPaste($);
+            return await openPaste($) ? {} : { text: "Open Tokemizer Paste in an interactive Claude Code session." };
         const text = await command(sessionFor($), action, continueClaudeCommand.signal);
         if (action === "logout" || action === "off" || action === "revoke")
             clearBashRecovery();
@@ -363,8 +365,8 @@ export function register(on) {
     });
     on("ui.render", { component: "Pane" }, ($, event, next) => event.requestId === "tokemizer-paste" ? renderPaste(pasteHost($), event) : next(event));
     on("ui.render", { component: "AbovePrompt" }, ($, event, next) => renderAutoPaste(pasteHost($), event) ?? next(event));
-    on("prompt.edit", ($, event, next) => {
-        const caught = event.origin.kind === "composer" ? catchPaste(pasteHost($), event) : undefined;
+    on("prompt.edit", async ($, event, next) => {
+        const caught = event.origin.kind === "composer" ? await catchPaste(pasteHost($), event, next.signal) : undefined;
         return caught ?? next(event);
     });
     // Default mode passes an unprepared item through unless the server denied its original.
@@ -393,7 +395,7 @@ export function register(on) {
         const approval = await approvedFor($, "prompt", expires);
         if (!approval)
             return next(event);
-        const prepared = await prepare($, "prompt", event.text, next.signal, approval, false, undefined, expires);
+        const prepared = await prepare($, "prompt", event.text, next.signal, approval, undefined, expires);
         if (next.signal.aborted || held(prepared, approval.strict))
             return failedPrompt(event, next.signal);
         return next("text" in prepared && prepared.text !== event.text ? { ...event, text: prepared.text } : event);
@@ -414,7 +416,7 @@ export function register(on) {
         // A linked skill file may lead outside the workspace, so it stays native.
         if (!realPath || normalized(realPath) !== normalized(path))
             return approval.strict ? WITHHELD_SKILL : next(event);
-        const prepared = await prepare($, "skill", event.text, next.signal, approval, true, await workspaceFile($, path), expires);
+        const prepared = await prepare($, "skill", event.text, next.signal, approval, await workspaceFile($, path), expires);
         if (held(prepared, approval.strict))
             return WITHHELD_SKILL;
         return next("text" in prepared && prepared.text !== event.text ? { ...event, text: prepared.text } : event);
@@ -438,7 +440,7 @@ export function register(on) {
             ? numberedText(rendered.slice(READ_BODY.length, -REMINDER_END.length)) : undefined;
         const prepared = source === undefined
             ? { reason: "unsupported", original: true }
-            : await prepare($, "mention", source, next.signal, approval, true, file, expires);
+            : await prepare($, "mention", source, next.signal, approval, file, expires);
         if (held(prepared, approval.strict))
             return next(replaceAttachmentBody(event, parts, WITHHELD_ATTACHMENT));
         if (!("text" in prepared) || prepared.text.replaceAll("\r\n", "\n") === source)
@@ -486,7 +488,7 @@ export function register(on) {
         for (const { index, part, file } of matches) {
             const source = typeof part.content === "string" ? numberedText(part.content) : undefined;
             const prepared = covers(approval, "read") && source !== undefined
-                ? await prepare($, "read", source, next.signal, approval, true, file, expires, part.tool_use_id)
+                ? await prepare($, "read", source, next.signal, approval, file, expires, part.tool_use_id)
                 : { reason: "unsupported", original: true };
             if (held(prepared, covers(approval, "read") && approval.strict)) {
                 content[index] = { ...part, content: WITHHELD_READ };
@@ -529,7 +531,7 @@ export function register(on) {
             if (!exitLine)
                 return result;
             const source = result.text.slice(exitLine.length).replace(/^\r?\n/u, "");
-            const body = await prepare($, "output", source, next.signal, approval, false, undefined, expires, event.tool_use_id ? event.tool_use_id + ":error" : undefined);
+            const body = await prepare($, "output", source, next.signal, approval, undefined, expires, event.tool_use_id ? event.tool_use_id + ":error" : undefined);
             if (held(body, approval.strict))
                 return withheld;
             if (!("text" in body) || (body.original && body.text.replaceAll("\r\n", "\n") === source.replaceAll("\r\n", "\n")))
@@ -546,8 +548,8 @@ export function register(on) {
             || bash.rawOutputPath || bash.persistedOutputPath || result.context?.length)
             return result;
         const streams = await Promise.all([
-            prepare($, "output", bash.stdout, next.signal, approval, false, undefined, expires, event.tool_use_id ? event.tool_use_id + ":stdout" : undefined),
-            prepare($, "output", bash.stderr, next.signal, approval, false, undefined, expires, event.tool_use_id ? event.tool_use_id + ":stderr" : undefined),
+            prepare($, "output", bash.stdout, next.signal, approval, undefined, expires, event.tool_use_id ? event.tool_use_id + ":stdout" : undefined),
+            prepare($, "output", bash.stderr, next.signal, approval, undefined, expires, event.tool_use_id ? event.tool_use_id + ":stderr" : undefined),
         ]);
         // A held stream holds the whole result, so a redacted stream is never restored beside it.
         if (streams.some(stream => held(stream, approval.strict)))
