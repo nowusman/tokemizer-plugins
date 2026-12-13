@@ -16,7 +16,11 @@ runs:
         DESTINATION: ${{ inputs.destination }}
       run: |
         set -euo pipefail
-        [[ "$TAG" =~ ^tokemizer-agent-v(0|[1-9][0-9]*)([.](0|[1-9][0-9]*)){2}$ ]]
+        version=$(jq -er '.version' server.json)
+        if [[ "$TAG" != "tokemizer-agent-v$version" ]]; then
+          echo "::error::Only the current Tokemizer release ($version) can be published."
+          exit 1
+        fi
         directory="$RUNNER_TEMP/tokemizer-release"
         mkdir -p "$directory"
         gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" |
@@ -32,7 +36,6 @@ runs:
         verify_file SHA256SUMS "$directory/github-sha256"
         diff -u <(awk '$2 != "SHA256SUMS"' "$directory/github-sha256" | LC_ALL=C sort) <(LC_ALL=C sort "$directory/SHA256SUMS")
         verify_file catalog.json "$directory/SHA256SUMS"
-        version=${TAG#tokemizer-agent-v}
         jq -e --arg version "$version" '.version == $version' "$directory/catalog.json" >/dev/null
         if [[ -z "$KEYS" ]]; then exit 0; fi
         mkdir -- "$DESTINATION"
