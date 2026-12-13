@@ -1,6 +1,6 @@
 import "./web.js";
 import { rememberBash, clearBashRecovery } from "./recovery.js";
-import { catchPaste, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAutomatic } from "./paste.js";
+import { catchPaste, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAutomatic, setPasteSignedIn } from "./paste.js";
 import { pasteCopy } from "./shared/paste-copy.js";
 import { warmPasteTokenizer } from "./shared/reduce.js";
 import { normalized, privateStores } from "./private-store.js";
@@ -164,9 +164,16 @@ function pasteHost($) {
     };
 }
 async function openPaste($) {
+    const session = await sessionFor($)();
+    setPasteSignedIn(Boolean(await session.identity()));
     const opened = await $.ui.open({ id: "tokemizer-paste", title: pasteCopy.title, focus: true, closeOnEscape: true, rows: 10 });
-    if (opened.isPlaced)
+    if (opened.isPlaced) {
         void warmPasteTokenizer().catch(() => { });
+        void session.status().then(state => {
+            setPasteSignedIn(state.signed_in);
+            $.ui.invalidate("ui.render");
+        }).catch(() => { });
+    }
     return opened.isPlaced;
 }
 function savedLine() {

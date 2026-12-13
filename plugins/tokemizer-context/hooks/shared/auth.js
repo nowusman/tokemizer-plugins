@@ -102,13 +102,21 @@ export function createHostAuth(options) {
         await store.write(JSON.stringify(next));
         return next;
     }
+    async function saveGrant(entry, previous, signal) {
+        await store.locked(async () => {
+            if ((await store.read()) !== previous)
+                throw fail("sign-in changed while approving; retry");
+            signal?.throwIfAborted();
+            await store.write(JSON.stringify(entry));
+        });
+    }
     return {
         /** No refresh, request, token, or content leaves the host during local eligibility. */
         async localIdentity() {
             const s = await read();
             return s ? { account: s.account, installationId: s.installation_id } : null;
         },
-        async signIn(signal) {
+        async signIn(signal, showCode) {
             signal?.throwIfAborted();
             const previous = await store.read(), installation_id = installId();
             const res = await form("/device_authorization", { scope: SCOPES, installation_id });
@@ -124,7 +132,7 @@ export function createHostAuth(options) {
                 throw fail("unexpected verification site");
             const expires = io.now() + d.expires_in * 1000;
             let interval = (typeof d.interval === "number" ? d.interval : 5) * 1000;
-            io.notify("Enter the Tokemizer sign-in code: " + d.user_code);
+            (showCode ?? io.notify)("Tokemizer sign-in code: " + d.user_code);
             await io.openUrl(url.href);
             while (io.now() + interval < expires) {
                 await sleep(interval);
@@ -137,12 +145,7 @@ export function createHostAuth(options) {
                 if (r.ok) {
                     const grant = rotated(reply, { client_id: client, origin, installation_id, account: "" }, io.now());
                     grant.account = await accountOf({ Authorization: "Bearer " + grant.access_token }, false);
-                    await store.locked(async () => {
-                        if ((await store.read()) !== previous)
-                            throw fail("sign-in changed while approving; retry");
-                        signal?.throwIfAborted();
-                        await store.write(JSON.stringify(grant));
-                    });
+                    await saveGrant(grant, previous, signal);
                     return;
                 }
                 if (r.status === 400 && reply.error === "authorization_pending")
@@ -157,12 +160,14 @@ export function createHostAuth(options) {
             throw fail("authorization expired");
         },
         /** User-entered, masked by the host UI; never a model-callable text parameter. */
-        async saveApiKey(key) {
+        async saveApiKey(key, signal) {
+            signal?.throwIfAborted();
             if (!nonempty(key))
                 throw fail("invalid API key");
+            const previous = await store.read();
             const account = await accountOf({ "X-API-Key": key }, true);
             const entry = { origin, client_id: client, installation_id: installId(), account, api_key: key };
-            await store.locked(() => store.write(JSON.stringify(entry)));
+            await saveGrant(entry, previous, signal);
         },
         /** Local handshakes can check a fresh grant without triggering a refresh. */
         async localCredentials() {

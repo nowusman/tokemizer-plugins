@@ -124,7 +124,7 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
             release = { sealed: planned };
         }
         else {
-            const candidate = !retry.local && allowLocal && canTryLocal ? await prepareLocalPaste(text, info, signal) : null;
+            const candidate = !retry.local && allowLocal && canTryLocal ? await prepareLocalPaste(text, info, signal, explicit ? "strict_shrink" : "context") : null;
             if (retry.local || candidate) {
                 original = retry.local ? !retry.local.receipt.redaction_count : candidate.representation === "original";
                 if (!original) {
