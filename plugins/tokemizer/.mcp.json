@@ -2,8 +2,9 @@
   "mcpServers": {
     "tokemizer": {
       "command": "node",
+      "cwd": "./",
       "args": [
-        "${PLUGIN_ROOT}/dist/mcp.mjs",
+        "./dist/mcp.mjs",
         "codex"
       ]
     }
