@@ -34,6 +34,8 @@ runs:
             (cd "$directory" && sha256sum --strict --check)
         }
         verify_file SHA256SUMS "$directory/github-sha256"
+        # A release tag can be refreshed. Publish only the build checked out for this run.
+        cmp SHA256SUMS "$directory/SHA256SUMS"
         diff -u <(awk '$2 != "SHA256SUMS"' "$directory/github-sha256" | LC_ALL=C sort) <(LC_ALL=C sort "$directory/SHA256SUMS")
         verify_file catalog.json "$directory/SHA256SUMS"
         jq -e --arg version "$version" '.version == $version' "$directory/catalog.json" >/dev/null

@@ -63,19 +63,19 @@ jobs:
           set -euo pipefail
           complete=$(python3 .github/agent_registry.py "$PACKAGE" "$REGISTRY_DIST" "$GITHUB_REPOSITORY")
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
-      - if: matrix.package == 'tokemizer-sdk' && steps.registry.outputs.complete != 'true'
+      - if: matrix.package == 'tokemizer-sdk' && steps.registry.outputs.complete == 'false'
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: ${{ env.REGISTRY_DIST }}/
           skip-existing: true
-      - if: startsWith(matrix.package, '@tokemizer/') && steps.registry.outputs.complete != 'true'
+      - if: startsWith(matrix.package, '@tokemizer/') && steps.registry.outputs.complete == 'false'
         uses: actions/setup-node@v6
         with:
           node-version: "26.14.0"
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - name: Publish the reviewed npm tarball
-        if: startsWith(matrix.package, '@tokemizer/') && steps.registry.outputs.complete != 'true'
+        if: startsWith(matrix.package, '@tokemizer/') && steps.registry.outputs.complete == 'false'
         env:
           PACKAGE: ${{ matrix.package }}
         run: |
@@ -127,7 +127,7 @@ jobs:
           complete=$(python3 .github/agent_registry.py mcp "$REGISTRY_DIST" "$GITHUB_REPOSITORY")
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - name: Publish the hosted MCP server
-        if: steps.registry.outputs.complete != 'true'
+        if: steps.registry.outputs.complete == 'false'
         working-directory: ${{ env.REGISTRY_DIST }}
         env:
           MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
@@ -147,7 +147,8 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in {1..5}; do
-            if [[ "$(python3 .github/agent_registry.py mcp "$REGISTRY_DIST" "$GITHUB_REPOSITORY")" == true ]]; then exit 0; fi
+            complete=$(python3 .github/agent_registry.py mcp "$REGISTRY_DIST" "$GITHUB_REPOSITORY")
+            if [[ "$complete" == true ]]; then exit 0; fi
             if [[ "$attempt" -lt 5 ]]; then sleep 4; fi
           done
           exit 1
