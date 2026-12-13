@@ -1,6 +1,6 @@
 import { contract, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_POLICY_TTL_MS, MAX_BYTES, PREPARE_DEADLINE_MS } from "./contract.js";
 import { localLogProfile, withinPasteLimit } from "./reduce.js";
-import { draftDigest as digestText, isRedactionOnlyReceipt, localReceipt } from "./agent-draft-receipt.js";
+import { draftDigest as digestText, isRedactionOnlyReceipt, localReceipt, matchesDraftReceipt, sameDraftReceipt, validOptimizedReceipt } from "./agent-draft-receipt.js";
 export const MAX_DRAFT_DELIVERED_TOKENS = 32_768;
 // A snapshot can start a local computation only. It never authorizes a copy, upload or release.
 export function createLocalPasteCache() {
@@ -25,10 +25,7 @@ const name = (s) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(s);
 function object(x) {
     return x !== null && typeof x === "object" && !Array.isArray(x) ? x : {};
 }
-function cardProjection(d, h, released = false) {
-    const receipt = object(d.preparation_receipt);
-    if (receipt.schema_version !== 1)
-        return {};
+function receiptProjection(receipt) {
     const proof = {};
     for (const k of ["schema_version", "input_tokens", "permitted_tokens", "delivered_tokens", "saved_tokens"])
         if (integer(receipt[k]))
@@ -41,7 +38,13 @@ function cardProjection(d, h, released = false) {
             proof[k] = receipt[k];
     if (typeof receipt.estimated === "boolean")
         proof.estimated = receipt.estimated;
-    const cardResult = { status: released ? "optimized" : "no_reduction", preparation_receipt: proof };
+    return proof;
+}
+function cardProjection(d, h, released = false) {
+    const receipt = object(d.preparation_receipt);
+    if (receipt.schema_version !== 1)
+        return {};
+    const cardResult = { status: released ? "optimized" : "no_reduction", preparation_receipt: receiptProjection(receipt) };
     for (const k of ["original_tokens", "privacy_normalized_tokens", "optimized_tokens", "token_savings", "redaction_count"])
         if (integer(d[k]))
             cardResult[k] = d[k];
@@ -209,17 +212,20 @@ export function createAgentApi(io, options) {
                         compression_contract: "equivalent_compression", deadline_ms: Math.max(25, Math.floor(deadlineAt - io.now())) }),
                     ...(input.maximum && { optimization_mode: "maximum" }) }, capability, input.signal);
                 const r = object(data.preparation_receipt);
+                if (input.policy === "strict_shrink" &&
+                    (!hash(data.copy_version) || !await matchesDraftReceipt(data, operationId, text)))
+                    return { kind: "blocked", reason: "unsupported" };
                 const matches = r.draft_request_id === operationId && hash(r.policy_version);
-                const redactionOnly = isRedactionOnlyReceipt(r);
                 if (data.status === "optimized" && !("optimized_output" in data) && data.operation_id === operationId &&
-                    matches && hash(r.operation_id) && hash(r.source_version) && (r.representation !== "original" || r.source_version === await digestText(text)) &&
-                    r.status === "optimized" && integer(r.saved_tokens) && (r.saved_tokens > 0 || redactionOnly && r.source_version !== await digestText(text)) &&
+                    matches && validOptimizedReceipt(r) && hash(r.operation_id) && hash(r.source_version) &&
+                    (r.representation === "original") === (r.source_version === await digestText(text)) &&
                     typeof data.release_token === "string" && data.release_token && typeof data.original_available === "boolean" &&
                     r.representation === (data.original_available ? "original" : "redacted")) {
                     if (input.signal?.aborted)
                         throw new AgentApiError("timeout", true);
                     return { kind: "sealed", operationId, releaseToken: data.release_token, originalAvailable: data.original_available,
-                        savedTokens: r.saved_tokens, inputTokens: r.input_tokens, policyVersion: r.policy_version, sourceVersion: r.source_version, receiptOperation: r.operation_id };
+                        ...(hash(data.copy_version) && { copyVersion: data.copy_version }),
+                        savedTokens: r.saved_tokens, inputTokens: r.input_tokens, policyVersion: r.policy_version, sourceVersion: r.source_version, receipt: receiptProjection(r) };
                 }
                 if (data.status === "no_reduction" || data.status === "unchanged") {
                     if (r.representation === "redacted" || data.original_available === false)
@@ -262,10 +268,14 @@ export function createAgentApi(io, options) {
                 const { data, response } = await request("/commit", deadlineAt, { operation_id: operationId, capability,
                     ...(sealed && { release_token: sealed.releaseToken }), ...(receipt && { local: receipt }) }, capability, input.signal);
                 const r = object(data.preparation_receipt), h = response.headers;
+                const copy = h.get("X-Tokemizer-Draft-Copy-Version");
+                if ((receipt && copy !== receipt.copy_version) ||
+                    (sealed?.copyVersion && (sealed.copyVersion !== copy || data.copy_version !== copy)))
+                    return { kind: "denied", reason: "unsupported" };
                 if (sealed) {
                     if (data.status !== "optimized" || r.status !== "optimized" || r.draft_request_id !== operationId ||
                         r.policy_version !== sealed.policyVersion || h.get("X-Tokemizer-Policy-Version") !== sealed.policyVersion ||
-                        !hash(sealed.sourceVersion) || r.source_version !== sealed.sourceVersion || !hash(sealed.receiptOperation) || r.operation_id !== sealed.receiptOperation ||
+                        !sameDraftReceipt(sealed.receipt, r) ||
                         r.representation !== (sealed.originalAvailable ? "original" : "redacted") || r.saved_tokens !== sealed.savedTokens ||
                         typeof data.optimized_output !== "string" || !data.optimized_output.trim() ||
                         (sealed.savedTokens === 0 && (!isRedactionOnlyReceipt(r) || await digestText(data.optimized_output) !== sealed.sourceVersion)))
