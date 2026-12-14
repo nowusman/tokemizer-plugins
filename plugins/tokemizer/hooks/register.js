@@ -1,4 +1,4 @@
-import "./web.js";
+import { Headers } from "./web.js";
 import { rememberBash, clearBashRecovery } from "./recovery.js";
 import { catchPaste, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAddToDraft, setAutomatic, setPasteSignedIn } from "./paste.js";
 import { pasteCopy } from "./shared/paste-copy.js";
@@ -154,7 +154,7 @@ function sessionFor($) {
 function pasteHost($) {
     return {
         openSession: sessionFor($),
-        openPaste: () => openPaste($),
+        openPaste: () => openPastePane($),
         close: options => $.ui.close(options),
         copy: options => $.ui.copy(options),
         resolve: event => $.ui.resolve(event),
@@ -165,7 +165,7 @@ function pasteHost($) {
         appendDraft: async (text) => (await $.prompt.fill({ text, mode: "append" })).isFilled,
     };
 }
-async function openPaste($) {
+async function openPastePane($) {
     const session = await sessionFor($)();
     setPasteSignedIn(Boolean(await session.identity()));
     const opened = await $.ui.open({ id: "tokemizer-paste", title: pasteCopy.title, focus: true, closeOnEscape: true, rows: 10 });
@@ -361,7 +361,7 @@ export function register(on) {
             return continueClaudeCommand(tokemizerCommand);
         const action = tokemizerCommand.args.trim().replace(/\s+/gu, " ");
         if (action === "paste")
-            return await openPaste($) ? {} : { text: "Open Tokemizer Paste in an interactive Claude Code session." };
+            return await openPastePane($) ? {} : { text: "Open Tokemizer Paste in an interactive Claude Code session." };
         const text = await command(sessionFor($), action, continueClaudeCommand.signal);
         if (action === "logout" || action === "off" || action === "revoke")
             clearBashRecovery();

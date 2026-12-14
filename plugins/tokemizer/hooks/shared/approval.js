@@ -1,3 +1,4 @@
+import { timeoutSignal } from "../web.js";
 import { DEFAULT_INPUTS, contract } from "./contract.js";
 export const WORKSPACE_INPUTS = [...DEFAULT_INPUTS, "prompt", "skill", "mention"];
 const error = () => new Error("Workspace approval could not be verified.");
@@ -79,7 +80,7 @@ export function createWorkspaceApprovals(c) {
             throw error();
         return c.io.fetch(endpoint + path, { method: "POST", redirect: "error", credentials: "omit", cache: "no-store",
             headers: { Authorization: auth.headers.Authorization, "Content-Type": "application/json", "X-Tokemizer-Client": `${c.host}/${contract.version}` },
-            body: JSON.stringify(payload), signal: AbortSignal.timeout(8000) });
+            body: JSON.stringify(payload), signal: timeoutSignal(8000) });
     }
     async function change(folder, action) {
         const s = await context(folder);

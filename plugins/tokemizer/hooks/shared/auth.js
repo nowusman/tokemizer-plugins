@@ -1,3 +1,4 @@
+import { timeoutSignal } from "../web.js";
 import { contract } from "./contract.js";
 const SCOPES = "context:read draft:prepare offline_access";
 const DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code";
@@ -41,7 +42,7 @@ export function createHostAuth(options) {
     async function request(url, init) {
         try {
             return await io.fetch(url, { ...init, redirect: "error", credentials: "omit",
-                cache: "no-store", signal: AbortSignal.timeout(8000) });
+                cache: "no-store", signal: timeoutSignal(8000) });
         }
         catch {
             throw fail("connection unavailable");

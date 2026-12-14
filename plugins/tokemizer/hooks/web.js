@@ -1,6 +1,5 @@
-// Claude Code's mod isolate exposes URL, WebCrypto and AbortController, but not fetch Headers
-// or AbortSignal.timeout. Supply the two Fetch interface pieces consumed by the shared core.
-class ModHeaders {
+// Keep the shared client's Fetch helpers local to this mod.
+export class Headers {
     values = new Map();
     constructor(init) { if (!init)
         return; const pairs = typeof init.entries === "function" ? init.entries() : Array.isArray(init) ? init : Object.entries(init); for (const [k, v] of pairs)
@@ -11,10 +10,8 @@ class ModHeaders {
     entries() { return this.values.entries(); }
     [Symbol.iterator]() { return this.entries(); }
 }
-if (typeof globalThis.Headers === "undefined")
-    Object.defineProperty(globalThis, "Headers", { value: ModHeaders });
-if (typeof AbortSignal.timeout !== "function")
-    Object.defineProperty(AbortSignal, "timeout", { value: (ms) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; } });
-if (typeof AbortSignal.prototype.throwIfAborted !== "function")
-    Object.defineProperty(AbortSignal.prototype, "throwIfAborted", { value: function () { if (this.aborted)
-            throw Error("Cancelled."); } });
+export function timeoutSignal(ms) {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+}
