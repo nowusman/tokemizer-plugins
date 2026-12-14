@@ -3,7 +3,7 @@
   "name": "com.tokemizer/agent",
   "title": "Tokemizer",
   "description": "Get compact context from authorized text files and recover exact source lines.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "websiteUrl": "https://www.tokemizer.com",
   "repository": {"url": "https://github.com/nowusman/tokemizer-plugins", "source": "github"},
   "icons": [{"src": "https://www.tokemizer.com/fav.png", "mimeType": "image/png"}],
