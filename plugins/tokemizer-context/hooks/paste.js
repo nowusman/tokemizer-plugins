@@ -1,5 +1,6 @@
 import { AgentApiError } from "./shared/api.js";
 import { MAX_BYTES, PASTE_DEADLINE_MS, PREPARE_DEADLINE_MS } from "./shared/contract.js";
+import { warmPasteTokenizer } from "./shared/reduce.js";
 import { prepareItem, checkCopy } from "./setup.js";
 import { pasteCopy, pastePrivacy, savedLine } from "./shared/paste-copy.js";
 const PANE = "tokemizer-paste";
@@ -182,6 +183,9 @@ export function resetPaste() {
 export function setAutomatic(enabled) {
     automatic = enabled === "maximum" ? "maximum" : enabled === true;
     maximum = automatic === "maximum";
+    // Keep tokenizer initialization outside Claude's 50 ms prompt.edit budget.
+    if (automatic === true)
+        void warmPasteTokenizer().catch(() => { });
     if (!automatic)
         auto?.abort();
 }

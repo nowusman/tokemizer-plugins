@@ -1,3 +1,4 @@
+import { Headers, timeoutSignal } from "../web.js";
 import { contract, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_POLICY_TTL_MS, MAX_BYTES, PREPARE_DEADLINE_MS } from "./contract.js";
 import { localLogProfile, withinPasteLimit } from "./reduce.js";
 import { draftDigest as digestText, isRedactionOnlyReceipt, localReceipt, matchesDraftReceipt, sameDraftReceipt, validOptimizedReceipt } from "./agent-draft-receipt.js";
@@ -142,7 +143,7 @@ export function createAgentApi(io, options) {
         const remaining = Math.floor(deadlineAt - io.now());
         if (!Number.isSafeInteger(remaining) || remaining <= 0 || remaining > 2147483647)
             throw new AgentApiError("timeout");
-        const timeout = AbortSignal.timeout(remaining);
+        const timeout = timeoutSignal(remaining);
         const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
         let response, data = {};
         try {
