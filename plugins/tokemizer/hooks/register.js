@@ -1,6 +1,6 @@
 import "./web.js";
 import { rememberBash, clearBashRecovery } from "./recovery.js";
-import { catchPaste, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAutomatic, setPasteSignedIn } from "./paste.js";
+import { catchPaste, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAddToDraft, setAutomatic, setPasteSignedIn } from "./paste.js";
 import { pasteCopy } from "./shared/paste-copy.js";
 import { warmPasteTokenizer } from "./shared/reduce.js";
 import { normalized, privateStores } from "./private-store.js";
@@ -161,6 +161,8 @@ function pasteHost($) {
         toast: message => $.ui.toast(message),
         invalidate: () => $.ui.invalidate("ui.render"),
         saveAutomatic: enabled => $.store.set("automaticPaste", enabled),
+        saveAddToDraft: enabled => $.store.set("addToDraft", enabled),
+        appendDraft: async (text) => (await $.prompt.fill({ text, mode: "append" })).isFilled,
     };
 }
 async function openPaste($) {
@@ -346,6 +348,7 @@ export function register(on) {
     on("session.start", async ($, event, next) => {
         resetPaste();
         setAutomatic(await $.store.get("automaticPaste"));
+        setAddToDraft(await $.store.get("addToDraft"));
         await $.command.register({ name: "tokemizer", description: "Tokemizer status, on, on all, off, revoke, login, logout or paste" });
         for (const t of await registry(sessionFor($)).list())
             await $.tool.register(t);
