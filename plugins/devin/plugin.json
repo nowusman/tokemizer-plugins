@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tokemizer",
-  "version": "0.3.1",
-  "description": "Recover exact context from approved Tokemizer sources.",
+  "version": "0.3.2",
+  "description": "Shorten approved command output and file reads, and recover exact lines from shared sources.",
   "author": {
     "name": "Tokemizer",
     "url": "https://www.tokemizer.com"
