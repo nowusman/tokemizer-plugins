@@ -1,5 +1,7 @@
 # Tokemizer for Copilot CLI
 
+[Tokemizer](https://www.tokemizer.com) · [Plans and pricing](https://www.tokemizer.com/plans)
+
 Add the publisher with `copilot plugin marketplace add nowusman/tokemizer-plugins#copilot`, then run `copilot plugin install tokemizer@tokemizer`. Node.js 20+ must be available to Copilot. Ask Tokemizer to sign in and confirm this workspace in your browser. The tools and eligible shell and whole-file hooks share that sign-in. With no approval, the hook leaves normal tool output untouched. If the host stops a hook it may deliver the original. In VS Code install the Tokemizer extension instead.
 
 ## Exact shell recovery
