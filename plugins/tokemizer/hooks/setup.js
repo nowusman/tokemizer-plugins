@@ -1,4 +1,5 @@
 import { AgentApiError, makeLocalRelease } from "./shared/api.js";
+import { fitsPaste } from "./shared/agent-file.js";
 import { contract, LOCAL_LOG_HARD_MAX_CHARS, MIN_AUTO_REMOTE_CHARS } from "./shared/contract.js";
 import { classifyItem, commitFailure, decideDelivery } from "./shared/delivery.js";
 import { localOutputCandidate, prepareLocalPaste, withinPasteLimit } from "./shared/reduce.js";
@@ -65,7 +66,8 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
     const canTryLocal = !maximum && !file && (input === "output" ? localOutputCandidate(text) :
         (input === "prompt" || explicit) && withinPasteLimit(text, LOCAL_LOG_HARD_MAX_CHARS));
     const chars = Array.from(text).length;
-    let item = classifyItem({ inScope: true, chars, bytes: new TextEncoder().encode(text).length, qualifiesBelowGate: explicit || input === "prompt" || canTryLocal });
+    let item = explicit ? (fitsPaste(text) ? "eligible" : "too_large")
+        : classifyItem({ inScope: true, chars, bytes: new TextEncoder().encode(text).length, qualifiesBelowGate: input === "prompt" || canTryLocal });
     const decision = () => {
         const d = decideDelivery(item, strict, outcome);
         return d.kind === "deliver" ? { text: d.text, original, saved: retry.saved || 0, input: retry.input || 0,
@@ -104,8 +106,7 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
         const cache = key + ":" + capability;
         if (!explicit && (skip.get(cache) ?? 0) > Date.now())
             return;
-        const localChars = canTryLocal && allowLocal && !retry.sealed ? chars : 0;
-        const { api, info } = await s.access(expires, capability, !localChars && (canTryLocal || explicit), signal, localChars);
+        const { api, info } = await s.access(expires, capability, explicit || canTryLocal, signal);
         if (!await current())
             return;
         if (retry.key && retry.key !== key) {

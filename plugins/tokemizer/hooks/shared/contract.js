@@ -6,14 +6,13 @@ export const LOCAL_LOG_HARD_MAX_CHARS = profile.hard_max_chars;
 export const MIN_AUTO_REMOTE_CHARS = 1001;
 export const MAX_BYTES = 200_000;
 export const PREPARE_DEADLINE_MS = 3_000;
-export const PASTE_DEADLINE_MS = 8_000;
+export const PASTE_DEADLINE_MS = 30_000;
 export const RECHECK_AFTER_MS = 300_000;
-export const LOCAL_POLICY_TTL_MS = 60_000;
 export const LOCAL_LOG_MIN_SAVING = profile.min_saving_percent / 100;
 export const DEFAULT_INPUTS = ["output", "read", "recovery"];
 export const REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error", "local_limit_changed", "local_policy_changed"];
 export const contract = {
-    version: "0.3.1",
+    version: "0.3.2",
     constants: { MIN_AUTO_REMOTE_CHARS, MAX_BYTES, PREPARE_DEADLINE_MS, PASTE_DEADLINE_MS, RECHECK_AFTER_MS,
         LOCAL_LOG_DEFAULT_MAX_CHARS, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_LOG_MIN_SAVING },
     defaultInputs: DEFAULT_INPUTS,
@@ -28,11 +27,11 @@ export const contract = {
     },
     tools: {
         expand_context: "Read exact lines or find text in a shared source.",
-        tokemizer: "Manage Tokemizer sign-in and workspace approval or check status.",
+        tokemizer: "Manage sign-in and workspace approval or check status. Workspace approval applies to workspace tools and hooks only. Paste requires sign-in.",
         search_workspace: "Find a literal error, stack frame or identifier in approved files, with paths, source versions and lines.",
         read_workspace_context: "Read an approved file by path as a prepared view, or exact line ranges from up to eight selections.",
         diff_workspace_file: "Review what changed in an approved file using its exact Git patch instead of a full read.",
     },
     actions: ["sign_in", "on", "off", "revoke", "status"],
-    statusFields: ["signed_in", "workspace", "strict", "best_effort_hold", "today_saved_tokens", "last_success", "missing"],
+    statusFields: ["signed_in", "workspace", "workspace_available", "strict", "best_effort_hold", "today_saved_tokens", "last_success", "missing"],
 };

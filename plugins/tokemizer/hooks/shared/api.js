@@ -1,25 +1,9 @@
 import { Headers, timeoutSignal } from "../web.js";
-import { contract, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_POLICY_TTL_MS, MAX_BYTES, PREPARE_DEADLINE_MS } from "./contract.js";
-import { localLogProfile, withinPasteLimit } from "./reduce.js";
+import { fitsPaste } from "./agent-file.js";
+import { contract, LOCAL_LOG_HARD_MAX_CHARS, MAX_BYTES, PREPARE_DEADLINE_MS } from "./contract.js";
+import { localLogProfile } from "./reduce.js";
 import { draftDigest as digestText, isRedactionOnlyReceipt, localReceipt, matchesDraftReceipt, sameDraftReceipt, validOptimizedReceipt } from "./agent-draft-receipt.js";
 export const MAX_DRAFT_DELIVERED_TOKENS = 32_768;
-// A snapshot can start a local computation only. It never authorizes a copy, upload or release.
-export function createLocalPasteCache() {
-    let grant;
-    return {
-        get(identity, text) {
-            const age = grant ? Date.now() - grant.at : -1;
-            if (grant?.identity === identity && age >= 0 && age < LOCAL_POLICY_TTL_MS &&
-                withinPasteLimit(text, grant.info.localMaxChars ?? 0))
-                return grant.info;
-        },
-        remember(identity, info) {
-            if (info !== grant?.info)
-                grant = { identity, info, at: Date.now() };
-        },
-        clear() { grant = undefined; },
-    };
-}
 const hash = (x) => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
 const integer = (x) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const name = (s) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(s);
@@ -199,7 +183,7 @@ export function createAgentApi(io, options) {
             const { operationId, capability, deadlineAt, text } = input;
             if ((input.policy !== undefined && !["context", "strict_shrink"].includes(input.policy)) || (input.removePii !== undefined && typeof input.removePii !== "boolean") || (input.representation && input.policy === "strict_shrink") || !hash(operationId) || !name(capability) || !text.trim() || text.includes("\0") || (input.representation === "outline" ? input.exact || !["python", "typescript", "tsx"].includes(input.language ?? "") : input.representation !== undefined || input.language !== undefined))
                 return { kind: "failed", reason: "unsupported" };
-            if (new TextEncoder().encode(text).length > MAX_BYTES)
+            if (input.policy === "strict_shrink" ? !fitsPaste(text) : new TextEncoder().encode(text).length > MAX_BYTES)
                 return { kind: "failed", reason: "too_large" };
             if (input.budget !== undefined && (!integer(input.budget) || input.budget < 1 || input.budget > MAX_DRAFT_DELIVERED_TOKENS))
                 return { kind: "failed", reason: "unsupported" };

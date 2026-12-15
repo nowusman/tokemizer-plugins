@@ -1,5 +1,7 @@
 # Tokemizer for agents
 
+[Tokemizer](https://www.tokemizer.com) · [Plans and pricing](https://www.tokemizer.com/plans)
+
 Find Tokemizer in the [Claude Directory](https://claude.ai/directory) when the listing is available. To use this ZIP, open Customize → Plugins → Add → Upload plugin in an eligible account. Open the plugin’s Connectors tab and connect Tokemizer. The bundle includes the Tokemizer context, setup, and Paste skills.
 
 In Claude Chat, type `/` and choose `tokemizer-paste` when the card is enabled. With a connector-only install, ask **Open Tokemizer Paste** in the conversation. Paste into the card with Ctrl+V or Command+V.
@@ -7,6 +9,10 @@ In Claude Chat, type `/` and choose `tokemizer-paste` when the card is enabled. 
 The directory version also includes a Claude Code mod. In Code, run `/tokemizer login` and `/tokemizer on`. If your session does not sync directory plugins, run `/plugin install tokemizer-context --marketplace nowusman/tokemizer-plugins#claude`.
 
 ### What the Claude Code mod does
+
+In the Desktop Code tab, check `/plugin` for Tokemizer and run `/tokemizer status`. Use `/tokemizer login` and `/tokemizer on` to approve a project. Paste works independently.
+
+In Cowork, add the directory plugin through **Customize → Plugins** and start a new local task. Check for the registered Tokemizer command. If `/tokemizer status` is unavailable, use Paste or switch to Code. A working connector alone does not verify the mod.
 
 At session start, Tokemizer restores Paste preferences, registers the `/tokemizer` command and provides two tools. It answers `tokemizer` for status and controls and `expand_context` for authorized recovery. The command hook handles only `/tokemizer`.
 

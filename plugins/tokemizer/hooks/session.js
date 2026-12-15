@@ -1,7 +1,7 @@
 import { AgentApiError, createAgentApi } from "./shared/api.js";
 import { createWorkspaceApprovals, WORKSPACE_INPUTS } from "./shared/approval.js";
 import { createHostAuth } from "./shared/auth.js";
-import { DEFAULT_INPUTS, LOCAL_POLICY_TTL_MS, MAX_BYTES, RECHECK_AFTER_MS } from "./shared/contract.js";
+import { DEFAULT_INPUTS, MAX_BYTES, RECHECK_AFTER_MS } from "./shared/contract.js";
 import { formatStatus, statusOf } from "./shared/status.js";
 import { relativeWorkspacePath } from "./shared/workspace-path.js";
 import { normalized } from "./private-store.js";
@@ -73,7 +73,7 @@ export function createSession({ cwd, io, workspace, files, sessionId, ask }) {
     const auth = createHostAuth({ host: HOST, origin: ORIGIN, io: { ...io, openUrl: async (link) => { await io.openUrl(link); showLink(link); } }, store: files.credentials });
     const approvals = createWorkspaceApprovals({ host: HOST, origin: ORIGIN, io, store: files.approvals, canonicalRoot: async (p) => (await scope(workspace, p)).approvalRoot, identity: auth.localIdentity, session: auth.credentials });
     async function identity() { const v = await auth.localIdentity(); return v ? v.account + ":" + v.installationId : ""; }
-    async function access(expires, capability, force = false, signal, localChars = 0) {
+    async function access(expires, capability, force = false, signal) {
         const g = await auth.credentials();
         if (!g)
             throw new AgentApiError("signed_out");
@@ -83,9 +83,7 @@ export function createSession({ cwd, io, workspace, files, sessionId, ask }) {
         const credential = g.headers.Authorization ? { kind: "bearer", value: g.headers.Authorization.slice(7) } : { kind: "api_key", value: g.headers["X-API-Key"] };
         const api = createAgentApi(io, { host: HOST, origin: ORIGIN, credential });
         let access = priorAccess;
-        if (force || access?.key !== key || Date.now() < access.at ||
-            Date.now() - access.at >= (localChars ? LOCAL_POLICY_TTL_MS : RECHECK_AFTER_MS) ||
-            (localChars && (!access.v.localPolicy || localChars > access.v.localMaxChars))) {
+        if (force || access?.key !== key || Date.now() < access.at || Date.now() - access.at >= RECHECK_AFTER_MS) {
             const v = await api.access(expires, undefined, signal);
             if (v.account !== g.account)
                 throw fail();
@@ -99,16 +97,16 @@ export function createSession({ cwd, io, workspace, files, sessionId, ask }) {
     }
     async function status() {
         const key = await identity();
-        let signedOut = false;
+        let quota = false;
         const info = key ? await access(Date.now() + 3000, undefined, true).then(r => r.info).catch(error => {
-            signedOut = error instanceof AgentApiError && error.reason === "signed_out";
+            quota = error instanceof AgentApiError && error.reason === "quota";
             return null;
         }) : null;
-        const current = signedOut ? "" : await identity();
-        const currentRecord = current && current === key ? await approvals.status(cwd) : null;
+        const current = (info || quota) && await identity() === key ? key : "";
+        const currentRecord = current ? await approvals.status(cwd).catch(() => null) : null;
         return statusOf({ signedIn: !!current, approved: !!currentRecord, enabled: !!currentRecord,
             paused: !!currentRecord?.paused, strict: !!currentRecord?.strict, canHold: true,
-            savedToday: current && current === key ? info?.savedToday : null,
+            savedToday: current ? info?.savedToday : null,
             lastSuccess: current && lastDelivery?.key === current ? lastDelivery.at : null });
     }
     function recordDelivery(key) { lastDelivery = { key, at: new Date().toISOString() }; }
