@@ -1,7 +1,7 @@
 {
   "name": "tokemizer-context",
-  "version": "0.3.1",
-  "description": "Prepare Bash output, file reads, skills and prompts in approved workspaces before Claude Code sends them to the model.",
+  "version": "0.3.2",
+  "description": "Use /tokemizer paste to shorten text in Claude Code. Approve a workspace to also prepare Bash output, file reads, skills and prompts.",
   "repository": "https://github.com/nowusman/tokemizer-plugins",
   "privacyPolicyUrl": "https://www.tokemizer.com/privacy",
   "author": { "name": "Tokemizer" },

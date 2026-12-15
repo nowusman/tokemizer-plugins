@@ -51,7 +51,7 @@ export const pasteCopy = {
     rateLimited: "Too many requests. Try again shortly.",
     timedOut: "Optimization timed out.",
     cancelled: "Cancelled.",
-    tooLarge: "Text is over 200 KB.",
+    tooLarge: "Text is over 200,000 characters.",
     paused: "Tokemizer Paste is paused here.",
     redactionBlocked: "Tokemizer couldn’t safely mask sensitive text. Edit the text and try again.",
     redactionApplied: "Sensitive text redacted",
@@ -60,7 +60,7 @@ export const pasteCopy = {
 export const pasteCopyIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 4V3H3v12h1"/></svg>';
 export const pastePrivacy = {
     title: "Privacy & usage",
-    reduction: "Standard tries to reduce short pastes on your device. Larger pastes and Max use the Tokemizer server. Max looks for more ways to save tokens.",
+    reduction: "Both modes require a server connection. Standard can shorten small pastes on your device. Larger pastes and Max use the Tokemizer server.",
     settings: "In PII Removal, use Default Rules (OOTB) to turn individual rules on or off. In My Custom Rules, add, edit, or delete patterns and replacements. Changes apply across apps connected to this account.",
     settingsLabel: "Open PII Removal",
     settingsUrl: "https://www.tokemizer.com/pii-removal",

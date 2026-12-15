@@ -1,5 +1,6 @@
 import { AgentApiError } from "./shared/api.js";
-import { MAX_BYTES, PASTE_DEADLINE_MS, PREPARE_DEADLINE_MS } from "./shared/contract.js";
+import { PASTE_DEADLINE_MS, PREPARE_DEADLINE_MS } from "./shared/contract.js";
+import { fitsPaste } from "./shared/agent-file.js";
 import { warmPasteTokenizer } from "./shared/reduce.js";
 import { prepareItem, checkCopy } from "./setup.js";
 import { pasteCopy, pastePrivacy, savedLine } from "./shared/paste-copy.js";
@@ -19,6 +20,7 @@ let copiedPaste;
 let automatic = false;
 let addToDraft = true;
 let privacyOpen = false;
+let automationHelp = "";
 let auto;
 function redraw(host, message) {
     if (message === pasteCopy.signIn)
@@ -32,36 +34,52 @@ function begin(host, message) {
     return current;
 }
 function failureMessage(reason) {
-    return reason === "signed_out" ? pasteCopy.signIn : reason === "quota" ? pasteCopy.quota
+    return reason === "signed_out" || reason === "offline" ? pasteCopy.signIn : reason === "quota" ? pasteCopy.quota
         : reason === "paused" ? pasteCopy.paused : reason === "timeout" ? pasteCopy.timedOut
             : reason === "redacted" ? pasteCopy.redactionBlocked : pasteCopy.failed;
 }
-export function setPasteSignedIn(signedIn) {
-    needsSignIn = !signedIn;
-}
-async function connect(host) {
+export async function openPastePane(host) {
     if (operation || review)
-        return;
+        return host.openPaste();
+    needsSignIn = true;
     const current = begin(host, "Connecting to Tokemizer…");
+    const opened = await host.openPaste().catch(() => false);
+    if (operation !== current)
+        return opened;
+    if (!opened) {
+        operation = undefined;
+        return false;
+    }
+    void checkConnection(host, current, false);
+    return true;
+}
+async function checkConnection(host, current, signIn) {
+    let connected = false, message = "";
     try {
         const session = await host.openSession();
-        await session.signIn(current.signal, message => {
-            if (operation === current)
-                redraw(host, message);
-        });
-        if (operation !== current)
-            return;
-        draft = undefined;
-        needsSignIn = false;
-        operation = undefined;
-        redraw(host, "Connected to Tokemizer.");
+        if (signIn) {
+            await session.signIn(current.signal, code => {
+                if (operation === current)
+                    redraw(host, code);
+            });
+            if (operation !== current)
+                return;
+            draft = undefined;
+            message = "Connected to Tokemizer.";
+        }
+        await session.access(Date.now() + PREPARE_DEADLINE_MS, undefined, true, current.signal);
+        connected = true;
     }
-    catch {
-        if (operation !== current)
-            return;
-        operation = undefined;
-        redraw(host, "Could not connect. Try again or run /tokemizer login.");
+    catch (error) {
+        connected = error instanceof AgentApiError && error.reason === "quota";
+        message = connected ? pasteCopy.quota
+            : signIn ? "Could not connect. Try again or run /tokemizer login." : pasteCopy.signIn;
     }
+    if (operation !== current)
+        return;
+    operation = undefined;
+    needsSignIn = !connected;
+    redraw(host, message);
 }
 function reviewSavings(receipt) {
     return savedLine(receipt.input, receipt.output ?? receipt.input - receipt.saved, receipt.redactions || (receipt.representation === "redacted" ? "redacted" : 0));
@@ -88,7 +106,9 @@ async function prepare(host, surface, text, insert = addToDraft) {
     if (operation || review || !text.trim())
         return;
     source = text;
-    if (text.includes("\0") || new TextEncoder().encode(text).length > MAX_BYTES) {
+    if (needsSignIn)
+        return redraw(host, pasteCopy.signIn);
+    if (text.includes("\0") || !fitsPaste(text)) {
         redraw(host, pasteCopy.tooLarge);
         return;
     }
@@ -178,6 +198,7 @@ export function resetPaste() {
     writing = false;
     source = status = "";
     privacyOpen = false;
+    automationHelp = "";
     draft = undefined;
 }
 export function setAutomatic(enabled) {
@@ -203,7 +224,7 @@ export async function catchPaste(host, edit, nativeSignal) {
         copiedPaste = undefined;
         return;
     }
-    if (!raw.trim() || raw.includes("\0") || new TextEncoder().encode(raw).length > MAX_BYTES
+    if (!raw.trim() || raw.includes("\0") || !fitsPaste(raw)
         || !Number.isInteger(edit.start) || !Number.isInteger(edit.end)
         || edit.start < 0 || edit.end < edit.start || edit.end > edit.text.length)
         return;
@@ -225,7 +246,7 @@ export async function catchPaste(host, edit, nativeSignal) {
     host.invalidate();
     try {
         const result = await Promise.race([cancelled, prepareItem(host.openSession, {
-                text: raw, input: "paste", signal, expires: Date.now() + PREPARE_DEADLINE_MS,
+                text: raw, input: "paste", signal, expires: Date.now() + PASTE_DEADLINE_MS,
                 capability: capability("terminal"), operationId: requestId(), explicit: true,
                 maximum: automatic === "maximum", onDenied: () => { if (!signal.aborted)
                     denied = true; },
@@ -267,6 +288,7 @@ export async function catchPaste(host, edit, nativeSignal) {
         if (!result || !("reason" in result) || result.reason !== "no_reduction") {
             host.toast(reason === "signed_out" ? "Run /tokemizer login to reconnect." : failureMessage(reason));
         }
+        return { text: edit.text, cursor: edit.cursor };
     }
     finally {
         auto = undefined;
@@ -311,10 +333,15 @@ export function renderPaste(host, event) {
             redraw(host, "Could not save this setting. Try again.");
         }
     };
-    if (!current && !receipt) {
+    if (!current && !receipt && needsSignIn) {
+        rows.push(Button({ key: "connect", label: "🔴 Connect Tokemizer", onPress: () => {
+                if (!operation && !review)
+                    void checkConnection(host, begin(host, "Connecting to Tokemizer…"), true);
+            } }));
+    }
+    else if (!current && !receipt) {
         rows.push(Box({ flexDirection: "row", gap: 1, children: [
-                ...(needsSignIn ? [Button({ key: "connect", label: "Connect Tokemizer", onPress: () => { void connect(host); } })] : []),
-                Text({ children: ["Reduction"] }),
+                Text({ children: ["🟢 Connected"] }),
                 Button({ key: "maximum", label: maximum ? "Max" : "Standard",
                     onPress: () => changeMode(Boolean(automatic), !maximum) }),
                 Button({ key: "clear", label: pasteCopy.clear, onPress: () => startDraft() }),
@@ -373,9 +400,11 @@ export function renderPaste(host, event) {
     }
     if (!current) {
         const actions = [];
-        if (!receipt) {
+        if (!receipt && (!needsSignIn || automatic)) {
             actions.push(Button({ key: "automatic", label: (automatic ? "[x] " : "[ ] ") + pasteCopy.automatic,
                 onPress: () => changeMode(!automatic, maximum) }));
+        }
+        if (!receipt && !needsSignIn) {
             actions.push(Button({ key: "auto-draft", label: (addToDraft ? "[x] " : "[ ] ") + pasteCopy.addToDraft,
                 onPress: async () => {
                     const enabled = !addToDraft;
@@ -389,12 +418,28 @@ export function renderPaste(host, event) {
                     }
                 } }));
         }
-        else if (receipt.draftState !== "added" && !receipt.unchanged && receipt.representation === "original" && draft) {
+        else if (receipt && receipt.draftState !== "added" && !receipt.unchanged && receipt.representation === "original" && draft) {
             actions.push(Button({ key: "edit-input", label: pasteCopy.edit, onPress: () => { review = undefined; redraw(host, ""); } }));
             actions.push(Button({ key: "original", label: pasteCopy.copyOriginal, onPress: () => deliver(host, event.surface, receipt, "original") }));
         }
         actions.push(Button({ key: "privacy", label: pastePrivacy.title, onPress: () => { privacyOpen = !privacyOpen; host.invalidate(); } }));
         rows.push(Box({ flexDirection: "row", gap: 1, children: actions }));
+        if (!receipt && !needsSignIn) {
+            rows.push(Button({ key: "workspace", label: "Automatic optimization", onPress: async () => {
+                    if (automationHelp)
+                        automationHelp = "";
+                    else {
+                        const state = await host.openSession().then(s => s.status()).catch(() => null);
+                        if (!state?.signed_in)
+                            return redraw(host, pasteCopy.signIn);
+                        automationHelp = state.workspace === "on" ? "Workspace approved. Run /tokemizer off to pause." :
+                            (state.workspace === "paused" ? "Workspace paused. " : "") + "Run /tokemizer on and confirm your project.";
+                    }
+                    host.invalidate();
+                } }));
+            if (automationHelp)
+                rows.push(Text({ children: ["Hooks shorten eligible Bash output and file reads even when Paste is closed. ", automationHelp] }));
+        }
         if (!receipt)
             rows.push(Text({ children: [pasteCopy.cost] }));
         if (privacyOpen)

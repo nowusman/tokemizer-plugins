@@ -1,8 +1,8 @@
 import { Headers } from "./web.js";
+import { PASTE_DEADLINE_MS, PREPARE_DEADLINE_MS } from "./shared/contract.js";
 import { rememberBash, clearBashRecovery } from "./recovery.js";
-import { catchPaste, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAddToDraft, setAutomatic, setPasteSignedIn } from "./paste.js";
+import { catchPaste, openPastePane, pendingPasteMessage, renderAutoPaste, renderPaste, resetPaste, setAddToDraft, setAutomatic } from "./paste.js";
 import { pasteCopy } from "./shared/paste-copy.js";
-import { warmPasteTokenizer } from "./shared/reduce.js";
 import { normalized, privateStores } from "./private-store.js";
 import { createSession, ORIGIN, uid } from "./session.js";
 import { command, prepareItem, registry, WINDOWS_PATH, within, workspaceApproval } from "./setup.js";
@@ -15,7 +15,6 @@ const READ_HEADER = "<system-reminder>\nCalled the Read tool with the following 
 const READ_BODY = "<system-reminder>\nResult of calling the Read tool:\n";
 const REMINDER_END = "\n</system-reminder>";
 const MAX_DENIAL_CHARS = 4096;
-const PREPARE_DEADLINE_MS = 3_000;
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
 // The `agent_capabilities.json` row the publisher pauses for each input.
 const CAPABILITY = {
@@ -87,14 +86,14 @@ function requestTokemizer($, route, method, headers, body) {
     switch (method + " " + route) {
         case "GET /api/mcp/agent/drafts":
         case "POST /api/mcp/agent/drafts":
-            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts", { method, headers, body, redirect: "manual", timeoutMs: 8000 });
+            return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts", { method, headers, body, redirect: "manual", timeoutMs: PASTE_DEADLINE_MS });
         case "GET /api/mcp/agent/drafts?local_policy=true":
             return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts?local_policy=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
         case "POST /api/mcp/agent/drafts/commit":
             return $.http.fetch("https://www.tokemizer.com/api/mcp/agent/drafts/commit", { method: "POST", headers, body, redirect: "manual", timeoutMs: 8000 });
         case "GET /api/v1/optimize":
         case "POST /api/v1/optimize":
-            return $.http.fetch("https://www.tokemizer.com/api/v1/optimize", { method, headers, body, redirect: "manual", timeoutMs: 8000 });
+            return $.http.fetch("https://www.tokemizer.com/api/v1/optimize", { method, headers, body, redirect: "manual", timeoutMs: PASTE_DEADLINE_MS });
         case "GET /api/v1/optimize?local_policy=true":
             return $.http.fetch("https://www.tokemizer.com/api/v1/optimize?local_policy=true", { method: "GET", headers, redirect: "manual", timeoutMs: 8000 });
         case "POST /api/v1/optimize/commit":
@@ -154,7 +153,9 @@ function sessionFor($) {
 function pasteHost($) {
     return {
         openSession: sessionFor($),
-        openPaste: () => openPastePane($),
+        openPaste: async () => (await $.ui.open({
+            id: "tokemizer-paste", title: pasteCopy.title, focus: true, closeOnEscape: true, rows: 10,
+        })).isPlaced,
         close: options => $.ui.close(options),
         copy: options => $.ui.copy(options),
         resolve: event => $.ui.resolve(event),
@@ -164,19 +165,6 @@ function pasteHost($) {
         saveAddToDraft: enabled => $.store.set("addToDraft", enabled),
         appendDraft: async (text) => (await $.prompt.fill({ text, mode: "append" })).isFilled,
     };
-}
-async function openPastePane($) {
-    const session = await sessionFor($)();
-    setPasteSignedIn(Boolean(await session.identity()));
-    const opened = await $.ui.open({ id: "tokemizer-paste", title: pasteCopy.title, focus: true, closeOnEscape: true, rows: 10 });
-    if (opened.isPlaced) {
-        void warmPasteTokenizer().catch(() => { });
-        void session.status().then(state => {
-            setPasteSignedIn(state.signed_in);
-            $.ui.invalidate("ui.render");
-        }).catch(() => { });
-    }
-    return opened.isPlaced;
 }
 function savedLine() {
     return saved && !paused ? `Tokemizer · ${saved.toLocaleString("en-US")} saved` : undefined;
@@ -361,7 +349,7 @@ export function register(on) {
             return continueClaudeCommand(tokemizerCommand);
         const action = tokemizerCommand.args.trim().replace(/\s+/gu, " ");
         if (action === "paste")
-            return await openPastePane($) ? {} : { text: "Open Tokemizer Paste in an interactive Claude Code session." };
+            return await openPastePane(pasteHost($)) ? {} : { text: "Open Tokemizer Paste in an interactive Claude Code session." };
         const text = await command(sessionFor($), action, continueClaudeCommand.signal);
         if (action === "logout" || action === "off" || action === "revoke")
             clearBashRecovery();

@@ -2,7 +2,7 @@ import { contract } from "./contract.js";
 const obj = (properties, ...required) => ({ type: "object", properties, required, additionalProperties: false });
 const str = (maxLength) => ({ type: "string", minLength: 1, maxLength });
 const integer = (maximum = Number.MAX_SAFE_INTEGER) => ({ type: "integer", minimum: 1, maximum });
-const action = (commands) => obj({ action: { type: "string", enum: commands } }, "action");
+const action = (commands) => obj({ action: { type: "string", enum: commands }, account_only: { type: "boolean", const: true } }, "action");
 const path = str(4096);
 const sharedSourceReference = "^tzs_[a-f0-9]{32}\\.[a-f0-9]{24}$";
 const sharedTool = { name: "prepare_context", description: "Use an authorized Tokemizer source reference to triage a failing build, test log, stack trace, or large file before reading the whole source. Returns compact evidence. When preparation saves tokens, it uses the connected account's Tokemizer balance.",
@@ -69,8 +69,10 @@ export function createToolRegistry(services, advertiseNativeWorkspace = false) {
         if (tool === "expand_context")
             return services.expand(a, signal);
         if (tool === "tokemizer") {
+            if (a.account_only && a.action !== "status")
+                throw new Error("Invalid Tokemizer status request.");
             switch (a.action) {
-                case "status": return services.status(signal);
+                case "status": return services.status(signal, a.account_only === true);
                 case "sign_in": return services.controls.signIn(signal);
                 case "on": return services.controls.requestApproval(signal);
                 case "off": return services.controls.pause(signal);

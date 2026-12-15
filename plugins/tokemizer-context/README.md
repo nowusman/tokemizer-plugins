@@ -1,10 +1,13 @@
 # Tokemizer for Claude Code
 
-The 0.3.1 mod prepares eligible Bash output, whole-file reads and opted-in SDK prompts, project skills and file mentions inside Claude Code. The tokenizer is bundled. No separate local service, Python or Node installation is required.
+[Tokemizer](https://www.tokemizer.com) · [Plans and pricing](https://www.tokemizer.com/plans)
+
+The 0.3.2 mod prepares eligible Bash output, whole-file reads and opted-in SDK prompts, project skills and file mentions inside Claude Code. The tokenizer is bundled. No separate local service, Python or Node installation is required.
 
 1. If your session does not sync the Claude Directory plugin, run `/plugin install tokemizer-context --marketplace nowusman/tokemizer-plugins#claude`.
 2. Run `/tokemizer login` and follow the Tokemizer verification link in Claude. Complete the code confirmation in your browser.
-3. Run `/tokemizer on` in the folder you want to enable. Read the folder, inputs and billing terms in Claude’s confirmation dialog. **Cancel** leaves the previous settings unchanged.
+3. Run `/tokemizer paste` to optimize pasted text. Both modes require a connection.
+4. For workspace tools and hooks, run `/tokemizer on` in the folder you want to enable. Review the folder, inputs and billing terms in Claude’s confirmation dialog.
 
 | Command | What it does |
 | --- | --- |
@@ -25,6 +28,10 @@ An authorized Bash reduction can include a short-lived exact recovery handle, in
 Install the locked dependencies under `integrations/core`. Run `node integrations/claude-code/build.mjs` and use the Claude Code host packager to include the hooks, manifest, icon, license, skills and access disclosures. The exact-token vocabulary is split because the Claude mod loader rejects modules larger than 1 MiB. On Windows, `integrations/claude-code/test.ps1` runs synthetic fixtures against the built plugin with a fresh temporary Claude configuration, without using your account.
 
 ### What the Claude Code mod does
+
+In the Desktop Code tab, check `/plugin` for Tokemizer and run `/tokemizer status`. Use `/tokemizer login` and `/tokemizer on` to approve a project. Paste works independently.
+
+In Cowork, add the directory plugin through **Customize → Plugins** and start a new local task. Check for the registered Tokemizer command. If `/tokemizer status` is unavailable, use Paste or switch to Code. A working connector alone does not verify the mod.
 
 At session start, Tokemizer restores Paste preferences, registers the `/tokemizer` command and provides two tools. It answers `tokemizer` for status and controls and `expand_context` for authorized recovery. The command hook handles only `/tokemizer`.
 

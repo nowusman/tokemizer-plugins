@@ -1,4 +1,5 @@
 import profile from "./paste-log-profile.js";
+import { fitsPaste } from "./agent-file.js";
 import { LOCAL_LOG_HARD_MAX_CHARS } from "./contract.js";
 import { loadLogTokenizer } from "./log-tokenizer.js";
 import { compactJson, compilerDiagnostic, diagnostic, hasDiagnostics, layoutCandidates, literalTask, timestamp } from "./paste-layout.js";
@@ -149,7 +150,7 @@ function localCandidates(raw) {
     return candidates;
 }
 export const withinPasteLimit = (value, limit) => Number.isInteger(limit) && limit >= 1 && limit <= LOCAL_LOG_HARD_MAX_CHARS
-    && (value.length <= limit || value.length <= 2 * limit && Array.from(value).length <= limit);
+    && fitsPaste(value, limit);
 export const localOutputCandidate = (text) => withinPasteLimit(text, LOCAL_LOG_HARD_MAX_CHARS) && text.includes("\n") && hasDiagnostics(text);
 export async function prepareLocalPaste(raw, access, signal, draftPolicy = "context") {
     if (access.localProfile !== localLogProfile || !access.localMaxChars || !withinPasteLimit(raw, access.localMaxChars))
