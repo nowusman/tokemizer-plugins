@@ -1,6 +1,6 @@
 {
   "name": "@tokemizer/cline",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,6 +9,7 @@
   "files": [
     "tokemizer.js",
     "dist/mcp.mjs",
+    "dist/hook.mjs",
     "skills",
     "logo.png"
   ],
@@ -20,7 +21,8 @@
         ],
         "capabilities": [
           "mcp",
-          "commands"
+          "commands",
+          "hooks"
         ]
       }
     ]
