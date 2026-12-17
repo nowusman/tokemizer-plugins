@@ -4,4 +4,6 @@
 
 Each [release](https://github.com/nowusman/tokemizer-plugins/releases) holds the packages for every supported client with SHA-256 checksums. Claude Code, Copilot CLI, Codex, Gemini CLI and Cline install from the `claude`, `copilot`, `codex`, `gemini` and `cline` branches. Junie uses the marketplace on `main`. Devin Local installs `plugins/devin` from `main`.
 
-Antigravity App and CLI use the [antigravity branch](https://github.com/nowusman/tokemizer-plugins/tree/antigravity). For automatic command output and whole-file reads, follow the workspace approval steps in the plugin README. These hooks work independently of Paste.
+Antigravity App and CLI use the [antigravity branch](https://github.com/nowusman/tokemizer-plugins/tree/antigravity).
+
+For optional automatic optimization, run `npx @tokemizer/hooks@0.3.4 install` with Node.js 20 or later. You can also [download and install the add-on manually](https://www.tokemizer.com/install#automatic-optimization). Paste works independently.

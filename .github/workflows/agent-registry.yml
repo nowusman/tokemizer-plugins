@@ -36,7 +36,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [tokemizer-sdk, "@tokemizer/sdk", "@tokemizer/opencode", "@tokemizer/mcp"]
+        include:
+          - { package: tokemizer-sdk, keys: "python python_source" }
+          - { package: "@tokemizer/sdk", keys: typescript }
+          - { package: "@tokemizer/opencode", keys: opencode }
+          - { package: "@tokemizer/mcp", keys: mcp }
+          - { package: "@tokemizer/hooks", keys: hooks }
     concurrency:
       group: agent-registry-${{ matrix.package }}
       queue: max
@@ -53,7 +58,7 @@ jobs:
       - uses: ./.github/actions/release-download
         with:
           release-tag: ${{ env.RELEASE_TAG }}
-          keys: ${{ matrix.package == 'tokemizer-sdk' && 'python python_source' || matrix.package == '@tokemizer/sdk' && 'typescript' || matrix.package == '@tokemizer/mcp' && 'mcp' || 'opencode' }}
+          keys: ${{ matrix.keys }}
           destination: ${{ env.REGISTRY_DIST }}
       - name: Check reviewed files against the public registry
         id: registry

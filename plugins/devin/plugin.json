@@ -1,8 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tokemizer",
-  "version": "0.3.2",
-  "description": "Shorten approved command output and file reads, and recover exact lines from shared sources.",
+  "version": "0.3.4",
+  "description": "Review pasted text and recover exact lines from sources shared with Devin.",
+  "homepage": "https://www.tokemizer.com",
   "author": {
     "name": "Tokemizer",
     "url": "https://www.tokemizer.com"

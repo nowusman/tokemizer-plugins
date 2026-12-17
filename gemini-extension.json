@@ -1,7 +1,7 @@
 {
   "name": "tokemizer",
-  "version": "0.3.2",
-  "description": "Prepare approved context and recover exact source lines.",
+  "version": "0.3.4",
+  "description": "Review text and recover exact lines from approved workspace files in Gemini CLI.",
   "mcpServers": {
     "tokemizer": {
       "command": "node",

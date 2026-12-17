@@ -14,7 +14,12 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-NPM_PACKAGES = ("@tokemizer/sdk", "@tokemizer/opencode", "@tokemizer/mcp")
+NPM_PACKAGES = (
+    "@tokemizer/sdk",
+    "@tokemizer/opencode",
+    "@tokemizer/mcp",
+    "@tokemizer/hooks",
+)
 
 
 def release_metadata(url: str) -> dict[str, Any] | None:
@@ -29,12 +34,14 @@ def release_metadata(url: str) -> dict[str, Any] | None:
         return None
 
 
-def pypi_release_complete(distributions: Path, repository: str) -> bool:
+def pypi_release_complete(distributions: Path, repository: str, version: str) -> bool:
     (source,) = distributions.glob("tokemizer_sdk-*.tar.gz")
     (wheel,) = distributions.glob("tokemizer_sdk-*.whl")
-    version = source.name.removeprefix("tokemizer_sdk-").removesuffix(".tar.gz")
-    if wheel.name != f"tokemizer_sdk-{version}-py3-none-any.whl":
-        raise ValueError("The Python distributions must have the same version.")
+    if (
+        source.name != f"tokemizer_sdk-{version}.tar.gz"
+        or wheel.name != f"tokemizer_sdk-{version}-py3-none-any.whl"
+    ):
+        raise ValueError("The Python distributions must match the release version.")
     with ZipFile(wheel) as archive:
         metadata = archive.read(f"tokemizer_sdk-{version}.dist-info/METADATA")
     with tarfile.open(source, "r:gz") as archive:
@@ -77,7 +84,9 @@ def pypi_release_complete(distributions: Path, repository: str) -> bool:
     return published == expected.keys()
 
 
-def npm_release_complete(distributions: Path, package: str, repository: str) -> bool:
+def npm_release_complete(
+    distributions: Path, package: str, repository: str, version: str
+) -> bool:
     prefix = package.removeprefix("@").replace("/", "-")
     (tarball,) = distributions.glob(f"{prefix}-*.tgz")
     with tarfile.open(tarball, "r:gz") as archive:
@@ -86,11 +95,12 @@ def npm_release_complete(distributions: Path, package: str, repository: str) -> 
             raise ValueError("The reviewed tarball is missing its package manifest.")
         manifest = json.load(metadata)
     if (
-        manifest["name"] != package
+        tarball.name != f"{prefix}-{version}.tgz"
+        or manifest["name"] != package
+        or manifest["version"] != version
         or manifest["repository"]["url"] != f"git+https://github.com/{repository}.git"
     ):
-        raise ValueError("Package name or publishing repository does not match.")
-    version = manifest["version"]
+        raise ValueError("npm package identity or version does not match the release.")
     release = release_metadata(
         f"https://registry.npmjs.org/{quote(package, safe='@')}/{quote(version, safe='')}"
     )
@@ -111,14 +121,15 @@ def npm_release_complete(distributions: Path, package: str, repository: str) -> 
     return True
 
 
-def mcp_release_complete(distributions: Path, repository: str) -> bool:
+def mcp_release_complete(distributions: Path, repository: str, version: str) -> bool:
     manifest = json.loads((distributions / "server.json").read_bytes())
-    name, version = manifest["name"], manifest["version"]
+    name = manifest["name"]
     if (
         name != "com.tokemizer/agent"
+        or manifest["version"] != version
         or manifest["repository"]["url"] != f"https://github.com/{repository}"
     ):
-        raise ValueError("MCP server identity or publishing repository does not match.")
+        raise ValueError("MCP server identity or version does not match the release.")
     release = release_metadata(
         f"https://registry.modelcontextprotocol.io/v0.1/servers/{quote(name, safe='')}"
         f"/versions/{quote(version, safe='')}"
@@ -158,21 +169,28 @@ def main() -> None:
     parser.add_argument("distributions", type=Path)
     parser.add_argument("repository")
     args = parser.parse_args()
+    # The public download action checks the release tag against the checkout's server.json.
+    source = (
+        args.distributions / "catalog.json"
+        if args.package == "preflight"
+        else Path("server.json")
+    )
+    version = json.loads(source.read_bytes())["version"]
     if args.package == "preflight":
         # An absent release can be published. Any conflicting file must stop
         # the entire candidate before public downloads or tags change.
-        pypi_release_complete(args.distributions, args.repository)
+        pypi_release_complete(args.distributions, args.repository, version)
         for package in NPM_PACKAGES:
-            npm_release_complete(args.distributions, package, args.repository)
-        mcp_release_complete(args.distributions, args.repository)
+            npm_release_complete(args.distributions, package, args.repository, version)
+        mcp_release_complete(args.distributions, args.repository, version)
         return
     if args.package == "tokemizer-sdk":
-        complete = pypi_release_complete(args.distributions, args.repository)
+        complete = pypi_release_complete(args.distributions, args.repository, version)
     elif args.package == "mcp":
-        complete = mcp_release_complete(args.distributions, args.repository)
+        complete = mcp_release_complete(args.distributions, args.repository, version)
     else:
         complete = npm_release_complete(
-            args.distributions, args.package, args.repository
+            args.distributions, args.package, args.repository, version
         )
     print("true" if complete else "false")
 
