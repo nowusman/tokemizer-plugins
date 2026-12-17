@@ -2,7 +2,7 @@
   "name": "@tokemizer/cline",
   "description": "Review text and use approved workspace tools in Cline.",
   "homepage": "https://www.tokemizer.com",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "type": "module",
   "exports": {
