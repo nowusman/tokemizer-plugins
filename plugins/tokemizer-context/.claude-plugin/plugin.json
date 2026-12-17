@@ -1,7 +1,7 @@
 {
   "name": "tokemizer-context",
   "homepage": "https://www.tokemizer.com",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Use /tokemizer paste to shorten text in Claude Code. Review, copy or add to your unsent draft.",
   "repository": "https://github.com/nowusman/tokemizer-plugins",
   "privacyPolicyUrl": "https://www.tokemizer.com/privacy",
