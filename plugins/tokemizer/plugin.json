@@ -1,8 +1,9 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "tokemizer",
-  "version": "0.3.2",
-  "description": "Prepare approved context and recover exact source lines.",
+  "version": "0.3.4",
+  "description": "Use Tokemizer in Copilot CLI to review text and recover exact lines from approved files.",
+  "homepage": "https://www.tokemizer.com",
   "author": {
     "name": "Tokemizer",
     "url": "https://www.tokemizer.com"

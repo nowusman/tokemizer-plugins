@@ -7,9 +7,9 @@
     {
       "name": "tokemizer",
       "source": "./plugins/tokemizer",
-      "description": "Prepare approved context and recover exact source lines.",
-      "version": "0.3.2"
+      "description": "Use Tokemizer in Copilot CLI to review text and recover exact lines from approved files.",
+      "version": "0.3.4"
     }
   ],
-  "description": "Prepare approved context and recover exact source lines."
+  "description": "Use Tokemizer in Copilot CLI to review text and recover exact lines from approved files."
 }
