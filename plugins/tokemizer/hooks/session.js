@@ -148,7 +148,7 @@ export function createSession({ cwd, io, workspace, files, sessionId, ask }) {
     return { io, cwd, identity, approvals, access, cmd, status, recordDelivery, sessionId,
         signIn(signal, display) {
             let code = "";
-            showLink = link => display(code + ". Open " + link + " and choose Allow access.");
+            showLink = link => display(code, link);
             return auth.signIn(signal, message => { code = message; });
         },
         verifySource: (file, text, compare, current) => verifySource(workspace, cwd, file, text, compare, current) };

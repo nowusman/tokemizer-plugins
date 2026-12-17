@@ -1,8 +1,8 @@
 import profile from "./paste-log-profile.js";
 import { fitsPaste } from "./agent-file.js";
-import { LOCAL_LOG_HARD_MAX_CHARS } from "./contract.js";
+import { LOCAL_LOG_HARD_MAX_CHARS, MAX_DRAFT_DELIVERED_TOKENS } from "./contract.js";
 import { loadLogTokenizer } from "./log-tokenizer.js";
-import { compactJson, compilerDiagnostic, diagnostic, hasDiagnostics, layoutCandidates, literalTask, timestamp } from "./paste-layout.js";
+import { compactJson, compilerDiagnostic, diagnostic, hasDiagnostics, hasSections, layoutCandidates, literalTask, timestamp } from "./paste-layout.js";
 import { canonicalPaste, pastePolicy, redactPaste } from "./paste-policy.js";
 export async function warmPasteTokenizer() {
     await loadLogTokenizer();
@@ -17,7 +17,7 @@ const repeat = /^(.+)  \(x([1-9][0-9]{0,8})\)$/;
 // A conservative subset of the server's same-diagnostic layout. Keep the
 // original line numbers even when another error interrupts the group.
 function groupDiagnostics(lines) {
-    if (lines.some(line => /^(?:\[same diagnostic|  @\d+ )/.test(line)))
+    if (hasSections(lines) || lines.some(line => /^  @\d+ /.test(line)))
         return;
     const locations = new Map();
     const rows = lines.map(line => compilerDiagnostic.exec(line));
@@ -57,23 +57,18 @@ function collapseRepeats(lines, eligible) {
     }
     return grouped;
 }
-function groupRecords(records, heading) {
+function groupRecords(lines, records, heading) {
     const grouped = [];
     const body = heading === 1 ? 2 : 1;
     for (let start = 0; start < records.length;) {
-        const key = records[start][heading];
-        let end = start + 1;
-        while (records[end]?.[heading] === key)
-            end++;
-        if (end === start + 1) {
-            grouped.push(records[start][0]);
+        const key = records[start]?.[heading];
+        if (!key || records[start + 1]?.[heading] !== key) {
+            grouped.push(lines[start++]);
+            continue;
         }
-        else {
-            grouped.push(key);
-            for (let i = start; i < end; i++)
-                grouped.push("  " + records[i][body]);
-        }
-        start = end;
+        grouped.push(key);
+        while (records[start]?.[heading] === key)
+            grouped.push("  " + records[start++][body]);
     }
     return collapseRepeats(grouped, line => line.startsWith("  "));
 }
@@ -104,9 +99,7 @@ function preservesRecords(grouped, lines, bracketed) {
     }
     return restored === lines.length;
 }
-function localCandidates(raw) {
-    if (literalTask.test(raw))
-        return [];
+function localCandidates(raw, proseTargets) {
     if (/^\s*(?:\{|\[\s*(?:["\[\{\d\]-]|true|false|null))/.test(raw)) {
         const json = compactJson(raw);
         if (json !== undefined)
@@ -117,7 +110,7 @@ function localCandidates(raw) {
     const newline = raw.includes("\r\n") ? "\r\n" : "\n";
     const ending = raw.endsWith(newline) ? newline : "";
     const lines = (ending ? raw.slice(0, -ending.length) : raw).split(newline);
-    if (lines.length < 2 || /\S[ \t]{2,}[$(+-]?\p{Nd}/u.test(raw) || lines.some(line => /[\r\n]/.test(line)))
+    if (/\S[ \t]{2,}[$(+-]?\p{Nd}/u.test(raw) || lines.some(line => /[\r\n]/.test(line)))
         return [];
     const candidates = [];
     const consider = (grouped, bracketed) => {
@@ -126,11 +119,11 @@ function localCandidates(raw) {
             candidates.push(text);
     };
     const records = lines.map(line => line.includes("  ") ? null : record.exec(line));
-    if (records.every(row => row !== null)) {
-        consider(groupRecords(records, 1), true);
-        if (records.some((r, i) => i > 0 && r[2] === records[i - 1][2] && r[1] !== records[i - 1][1])) {
-            consider(groupRecords(records, 2), true);
-        }
+    if (records.some((r, i) => r && r[1] === records[i - 1]?.[1])) {
+        consider(groupRecords(lines, records, 1), true);
+    }
+    if (records.some((r, i) => r && r[2] === records[i - 1]?.[2] && r[1] !== records[i - 1]?.[1])) {
+        consider(groupRecords(lines, records, 2), true);
     }
     if (!raw.includes("  (x") && lines.every(line => logHeading.test(line) || diagnostic.test(line))) {
         consider(collapseRepeats(lines, line => diagnostic.test(line)), false);
@@ -143,7 +136,7 @@ function localCandidates(raw) {
                 candidates.push(text);
         }
     }
-    for (const candidate of layoutCandidates(lines, newline, ending)) {
+    for (const candidate of layoutCandidates(lines, newline, ending, records, proseTargets)) {
         if (candidate.length < raw.length)
             candidates.push(candidate);
     }
@@ -165,6 +158,7 @@ export async function prepareLocalPaste(raw, access, signal, draftPolicy = "cont
     if (/^(?:#!|---|\+\+\+ |diff --git |@@ |<\?xml|<!DOCTYPE|[ \t]*(?:import |from |def |class |\w+\s*=\s*["'[{]))/m.test(raw))
         return null;
     const exact = literalTask.test(raw)
+        || /\bwhat (?:does|do)\b/i.test(raw) && /\bmean\b/i.test(raw)
         || /^[ \t]*(?:echo|printf|export|source|set|cd|[A-Z][a-z]+-[A-Z][A-Za-z]+)[ \t]+\S/m.test(raw)
         || /^[ \t]*(?:select|insert|update|delete|create|alter|drop)[ \t]+.+;[ \t]*$/im.test(raw)
         || /^\s*(?:%YAML[ \t]|[\w.-]+:[ \t]*\r?\n[ \t]+\S)/.test(raw);
@@ -177,18 +171,22 @@ export async function prepareLocalPaste(raw, access, signal, draftPolicy = "cont
         return null;
     const issuedIds = new Set();
     const masked = redactPaste(raw, policy, issuedIds);
-    if (!masked || masked.text.length > LOCAL_LOG_HARD_MAX_CHARS * 2)
+    if (!masked || !fitsPaste(masked.text, LOCAL_LOG_HARD_MAX_CHARS))
         return null;
-    const { text: permitted, count: redactions } = masked;
-    if (redactions && redactPaste(permitted, policy, issuedIds)?.text !== permitted)
+    // Match server ingress: mask first, apply customer spellings, then verify the permitted text.
+    const permitted = canonicalPaste(masked.text, policy);
+    if (permitted === undefined)
         return null;
-    const mapped = exact ? permitted : canonicalPaste(permitted, policy);
-    if (mapped === undefined || mapped !== permitted && literalTask.test(permitted))
+    const canonical = permitted !== masked.text;
+    const changed = permitted !== raw;
+    if (canonical && (exact || !changed || permitted.includes(raw) || canonicalPaste(permitted, policy) !== permitted))
         return null;
-    const candidates = new Set(exact ? [] : localCandidates(mapped));
-    if (mapped !== permitted)
-        candidates.add(mapped);
-    if (!candidates.size && !redactions)
+    if (changed && (redactPaste(permitted, policy, issuedIds)?.text !== permitted || !exact && literalTask.test(permitted)))
+        return null;
+    const proseTargets = policy.custom.some(([, , , mask]) => permitted.includes(mask))
+        ? undefined : policy.canonical.map(([, target]) => target);
+    const candidates = new Set(exact ? [] : localCandidates(permitted, proseTargets));
+    if (!candidates.size && !changed)
         return null;
     const { countTokens, setMergeCacheSize } = await loadLogTokenizer();
     if (signal?.aborted)
@@ -197,10 +195,13 @@ export async function prepareLocalPaste(raw, access, signal, draftPolicy = "cont
     let output = permitted, original, normalized, best;
     try {
         original = countTokens(raw);
-        normalized = redactions ? countTokens(permitted) : original;
+        normalized = changed ? countTokens(permitted) : original;
+        if (normalized > MAX_DRAFT_DELIVERED_TOKENS || canonical && normalized > new TextEncoder().encode(raw).length)
+            return null;
         best = normalized;
         for (const candidate of candidates) {
-            if (candidate.includes(raw) || redactPaste(candidate, policy, issuedIds)?.text !== candidate || canonicalPaste(candidate, policy) !== candidate)
+            const table = !permitted.includes("\t") && (candidate.includes("\t") || /\ntime on \d{4}-\d\d-\d\d\r?\n/.test(candidate));
+            if (candidate.includes(raw) || redactPaste(candidate, policy, issuedIds, table)?.text !== candidate || canonicalPaste(candidate, policy) !== candidate)
                 continue;
             const tokens = countTokens(candidate);
             if (tokens > 0 && tokens < Math.min(best, original)) {
@@ -212,16 +213,16 @@ export async function prepareLocalPaste(raw, access, signal, draftPolicy = "cont
     finally {
         setMergeCacheSize(0);
     }
-    if (signal?.aborted || output === raw || mapped !== permitted && output === permitted || !best || normalized > 32768 || redactions > 8192)
+    if (signal?.aborted || output === raw || !best)
         return null;
     const result = {
         status: "optimized", optimized_output: output, original_tokens: original,
         optimized_tokens: best, privacy_normalized_tokens: normalized,
         token_savings: normalized - best, tokenizer: "cl100k_base", local: true,
-        redaction_count: redactions, representation: redactions ? "redacted" : "original",
-        canonical_applied: mapped !== permitted && output !== permitted,
-        ...(redactions && { permitted_text: permitted }),
+        redaction_count: masked.count, representation: changed ? "redacted" : "original",
+        canonical_applied: canonical,
+        ...(changed && { permitted_text: permitted }),
     };
-    // Small compression gains still go to the server. Masking alone still requires a billed release.
+    // Small compression gains still go to the server. Policy-only changes also require a billed release.
     return !result.token_savings || result.token_savings * 100 >= normalized * profile.min_saving_percent ? result : null;
 }

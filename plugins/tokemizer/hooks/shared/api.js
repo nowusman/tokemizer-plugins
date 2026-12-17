@@ -1,9 +1,8 @@
 import { Headers, timeoutSignal } from "../web.js";
 import { fitsPaste } from "./agent-file.js";
-import { contract, LOCAL_LOG_HARD_MAX_CHARS, MAX_BYTES, PREPARE_DEADLINE_MS } from "./contract.js";
+import { contract, LOCAL_LOG_HARD_MAX_CHARS, MAX_BYTES, MAX_DRAFT_DELIVERED_TOKENS, PREPARE_DEADLINE_MS } from "./contract.js";
 import { localLogProfile } from "./reduce.js";
 import { draftDigest as digestText, isRedactionOnlyReceipt, localReceipt, matchesDraftReceipt, sameDraftReceipt, validOptimizedReceipt } from "./agent-draft-receipt.js";
-export const MAX_DRAFT_DELIVERED_TOKENS = 32_768;
 const hash = (x) => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
 const integer = (x) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const name = (s) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(s);
@@ -127,6 +126,11 @@ export function createAgentApi(io, options) {
         const remaining = Math.floor(deadlineAt - io.now());
         if (!Number.isSafeInteger(remaining) || remaining <= 0 || remaining > 2147483647)
             throw new AgentApiError("timeout");
+        if (path === "" && body) {
+            if (remaining < 25)
+                throw new AgentApiError("timeout");
+            body = { ...body, deadline_ms: remaining };
+        }
         const timeout = timeoutSignal(remaining);
         const signal = caller ? AbortSignal.any([caller, timeout]) : timeout;
         let response, data = {};
@@ -194,7 +198,7 @@ export function createAgentApi(io, options) {
                     ...(input.representation && { representation: input.representation, language: input.language }),
                     ...(input.exact && { content_hint: "pure_code" }), ...(input.budget && { max_delivered_tokens: input.budget }),
                     ...(!oauth && { pre_send: true, prompt_retention: false, optimization_mode: "conservative",
-                        compression_contract: "equivalent_compression", deadline_ms: Math.max(25, Math.floor(deadlineAt - io.now())) }),
+                        compression_contract: "equivalent_compression" }),
                     ...(input.maximum && { optimization_mode: "maximum" }) }, capability, input.signal);
                 const r = object(data.preparation_receipt);
                 if (input.policy === "strict_shrink" &&
@@ -239,12 +243,13 @@ export function createAgentApi(io, options) {
                 let receipt;
                 if (local) {
                     const { profile, policy_version, copy_version, input_chars, input_bytes, input_tokens, permitted_tokens, delivered_tokens, redaction_count, canonical_applied, input_sha256, permitted_sha256, output_sha256 } = local.receipt;
+                    const normalized = redaction_count > 0 || canonical_applied;
                     if (![policy_version, copy_version, input_sha256, permitted_sha256, output_sha256].every(hash) ||
                         ![input_chars, input_bytes, input_tokens, permitted_tokens, delivered_tokens, redaction_count].every(integer) ||
                         typeof canonical_applied !== "boolean" ||
                         !(delivered_tokens > 0 && delivered_tokens <= permitted_tokens && input_tokens <= input_bytes) ||
-                        (redaction_count > 0) !== (input_sha256 !== permitted_sha256) ||
-                        (delivered_tokens === permitted_tokens ? !redaction_count || permitted_sha256 !== output_sha256 : delivered_tokens >= input_tokens) ||
+                        normalized !== (input_sha256 !== permitted_sha256) ||
+                        (delivered_tokens === permitted_tokens ? !normalized || permitted_sha256 !== output_sha256 : delivered_tokens >= input_tokens) ||
                         await digestText(local.text) !== output_sha256)
                         return { kind: "denied", reason: "unsupported" };
                     receipt = { profile, policy_version, copy_version, input_chars, input_bytes, input_tokens, permitted_tokens,
@@ -280,7 +285,7 @@ export function createAgentApi(io, options) {
                     ...counts, optimized_output: local.text, preparation_receipt: {
                         schema_version: 1, draft_request_id: operationId, operation_id: operationId, source_version: proof.permitted_sha256,
                         policy_version: proof.policy_version, status: "optimized", reason: counts.token_savings ? "reduced" : "privacy_normalized",
-                        representation: proof.redaction_count ? "redacted" : "original",
+                        representation: proof.input_sha256 !== proof.permitted_sha256 ? "redacted" : "original",
                         input_tokens: counts.original_tokens, permitted_tokens: counts.privacy_normalized_tokens,
                         delivered_tokens: counts.optimized_tokens, saved_tokens: counts.token_savings, tokenizer: "cl100k_base", estimated: false,
                     },

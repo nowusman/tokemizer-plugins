@@ -6,6 +6,8 @@ const RESOURCE = "/api/mcp/agent";
 const ACCOUNT = /^[a-f0-9]{64}$/;
 const GRACE_MS = 30_000;
 const fail = (reason) => new Error("Tokemizer sign-in: " + reason);
+export class ClientVersionError extends Error {
+}
 const nonempty = (v) => typeof v === "string" && v.length > 0 && !/[\x00-\x20\x7f]/.test(v);
 const positive = (v) => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 function installId() {
@@ -40,13 +42,21 @@ export function createHostAuth(options) {
     const client = "tokemizer-" + host;
     const sleep = options.sleep ?? ((ms) => new Promise(done => setTimeout(done, ms)));
     async function request(url, init) {
+        let response;
         try {
-            return await io.fetch(url, { ...init, redirect: "error", credentials: "omit",
+            response = await io.fetch(url, { ...init, redirect: "error", credentials: "omit",
                 cache: "no-store", signal: timeoutSignal(8000) });
         }
         catch {
             throw fail("connection unavailable");
         }
+        if (response.status === 409) {
+            const required = /^Install Tokemizer (\d+\.\d+\.\d+) to continue\.$/.exec(String((await data(response)).detail));
+            if (required)
+                throw new ClientVersionError(`The server requires Tokemizer ${required[1]}. You’re using ${contract.version}.`);
+            throw fail("request conflict");
+        }
+        return response;
     }
     const clientHeader = { "X-Tokemizer-Client": `${host}/${contract.version}` };
     const form = (path, fields) => request(oauth + path, { method: "POST",

@@ -11,7 +11,7 @@ When asked to open Tokemizer Paste, call `open_paste_card` with no arguments if 
 
 If the card is unavailable, use the available Paste options in the Tokemizer dashboard. To share a file from that page, ask the user to click **Choose text file** and paste the resulting question into chat.
 
-For installation or automatic optimization, open setup for this app in the Tokemizer dashboard. Paste shortens a prompt, log or diff the user selects. Local hooks can shorten supported tool results with Paste closed. Choose the host's marketplace or manual install, then follow **Automatic optimization**. A hosted connection cannot verify local installation, hook trust or workspace approval. Leave approval to the user.
+For installation, open setup for this app in the Tokemizer dashboard. Use the account button in Paste to reconnect or sign out. Paste does not require workspace approval.
 
 When the user provides a reference, use `expand_context` to find a named error or path, or `prepare_context` with `task_scoped` for a broader question. Verify the exact lines with `expand_context`. Explain the failure with the path, line and error. If the reference expired, ask for a new one.
 

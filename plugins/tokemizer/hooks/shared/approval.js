@@ -2,6 +2,8 @@ import { timeoutSignal } from "../web.js";
 import { DEFAULT_INPUTS, contract } from "./contract.js";
 export const WORKSPACE_INPUTS = [...DEFAULT_INPUTS, "prompt", "skill", "mention"];
 const error = () => new Error("Workspace approval could not be verified.");
+// Windows editor URIs and CLI paths can differ in drive case. Directory names can be case-sensitive.
+const rootKey = (root) => root.replace(/^[a-z](?=:[\\/])/, drive => drive.toUpperCase());
 const match = (a, b) => !!a && !!b && a.account === b.account && a.installationId === b.installationId;
 const isInput = (v) => WORKSPACE_INPUTS.includes(v);
 function choices(s) {
@@ -51,14 +53,15 @@ export function createWorkspaceApprovals(c) {
         const id = await c.identity();
         if (!id)
             return null;
-        const root = await c.canonicalRoot(folder);
+        const root = rootKey(await c.canonicalRoot(folder));
         if (!root || /[\r\n\x00]/.test(root))
             throw error();
-        const all = records(await c.store.read());
-        // An entry without a valid generation is not consent. Reads never repair storage;
-        // only a newly confirmed grant may replace that workspace's unstamped entry.
-        const record = all.find((r) => r.root === root && r.account === id.account && r.revision !== undefined);
-        return { root, id, record: record ?? null };
+        const matches = (r) => r.account === id.account && rootKey(r.root) === root;
+        const entries = records(await c.store.read()).filter(matches);
+        // Conflicting or unstamped grants require a new explicit confirmation.
+        const entry = entries.length === 1 ? entries[0] : null;
+        const record = entry?.revision ? { ...entry, root, revision: entry.revision } : null;
+        return { root, id, record, matches };
     }
     async function update(folder, expected, transform, compare = false) {
         return c.store.locked(async () => {
@@ -66,7 +69,7 @@ export function createWorkspaceApprovals(c) {
             if (!fresh || !match(fresh.id, expected.id) || fresh.root !== expected.root ||
                 (compare && JSON.stringify(fresh.record) !== JSON.stringify(expected.record)))
                 throw error();
-            const all = records(await c.store.read()).filter(r => r.root !== fresh.root || r.account !== fresh.id.account);
+            const all = records(await c.store.read()).filter(r => !fresh.matches(r));
             const record = transform(fresh.record);
             if (record)
                 all.push(record);

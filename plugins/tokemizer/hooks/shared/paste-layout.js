@@ -1,12 +1,20 @@
 import profile from "./paste-log-profile.js";
+import { compactProse, literalProse } from "./paste-prose.js";
 const stack = new RegExp(profile.stack_frame);
 export const timestamp = "(?:" + profile.timestamp + "|" + profile.iso_timestamp + "|\\[" + profile.iso_timestamp + "\\])";
 export const diagnostic = new RegExp("^(?:" + timestamp + " )?(?:" + profile.plain_severity + ")", "i");
 export const compilerDiagnostic = /^((?:[A-Za-z]:)?[\w./\\+-]+\.[a-zA-Z0-9]+(?::\d+(?::\d+)?|\(\d+(?:,\d+)?\)))(: | - )((?:error|warning)\b[^\[\]]+)$/;
 const structured = /^(?:[0-9]{4}-[0-9]{2}-[0-9]{2}T\S+ |(?:[\w.-]+=\S+ ){2}|(?:[A-Za-z]:)?[./\\][\w./\\-]+:\d+: )/;
-const reserved = /^\[(?:Next \d+ lines repeat|Lines [\d,]+\]|Prefix\]|Paragraph repeated|same diagnostic|Directory \$D\])/m;
+const reserved = /^(?:\[(?:Next \d+ lines repeat|Lines [\d,]+\]|Prefix\]|Paragraph repeated|same diagnostic|Directory \$D\])|time on \d{4}-\d\d-\d\d(?:\t|$))/;
 const paragraph = /^[\p{L}][\p{L}\p{M}\p{N} ,;.!?،。！？؟\r\n-]{38,}[.!?。！？؟]$/u;
-export const literalTask = new RegExp([profile.literal_task, profile.literal_instruction, profile.literal_log].join("|"), "i");
+const heading = /^ *(?:(?:system|developer|user|assistant|tool|function):|#{1,6} |\p{L}[\p{L} -]*:$)/iu;
+const plainLine = /^(?=[-*] |\d+\) |[\p{L}\p{M}\p{N} .-]+: |.+[.!?。！？؟]$)(?:[-*] |\d+\) )?[\p{L}\p{N}][\p{L}\p{M}\p{N} .,;:!?%$’'،。！？؟-]*$/u;
+export const literalTask = new RegExp([
+    profile.literal_task, profile.literal_instruction, profile.literal_log, reserved.source, ...literalProse.map(rule => rule.source),
+].join("|"), "im");
+export function hasSections(lines) {
+    return lines.some((line, i) => i > 0 && heading.test(line));
+}
 // Short automatic shell output should not start a session for an ordinary command result.
 export function hasDiagnostics(text, minimum = 2) {
     for (const line of text.split(/\r?\n/)) {
@@ -27,12 +35,17 @@ export function compactJson(raw) {
     // Never round-trip through JS numbers or objects. Preserve duplicate keys, escapes and number spellings.
     return raw.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/g, part => part[0] === '"' ? part : "");
 }
-function blocks(lines, log) {
+function blocks(lines, eligible) {
     const output = [];
+    const boundary = lines.map(line => heading.test(line));
     for (let i = 0; i < lines.length;) {
         let best = 0, repeats = 0;
-        for (let width = 1; width <= 128 && i + width * 2 <= lines.length && log[i + width - 1]; width++) {
-            if (lines[i] !== lines[i + width])
+        let hasContent = false;
+        for (let width = 1; width <= 128 && i + width * 2 <= lines.length; width++) {
+            if (boundary[i + width - 1])
+                break;
+            hasContent ||= eligible[i + width - 1];
+            if (!hasContent || lines[i] !== lines[i + width])
                 continue;
             let n = width;
             while (lines[i + n] === lines[i + n % width])
@@ -41,10 +54,14 @@ function blocks(lines, log) {
             if ((times - 1) * width > (repeats - 1) * best) {
                 best = width;
                 repeats = times;
-                if (i + n === lines.length)
+                // After two full search windows a longer period cannot extend the run.
+                if (i + n === lines.length || n >= 256)
                     break;
             }
         }
+        // Existing counts are literal only inside a multi-line block.
+        if (best < 2 && lines[i].includes("  (x"))
+            return [];
         if (!best)
             output.push(lines[i++]);
         else {
@@ -73,26 +90,69 @@ function positions(lines, log) {
         return rows[0] === i + 1 ? ["[Lines " + rows.join(",") + "] " + line] : [];
     });
 }
-// Use the server's tabular logfmt layout when field names repeat but the first value varies.
-function fieldTable(lines) {
-    if (lines.length < 3 || !/^(INFO|DEBUG) \w+=/.test(lines[0]))
+// Use the server's log event and INFO/DEBUG field tables. Keep the exact zone,
+// precision, message and field order. A non-record always ends the run.
+function tableRow(line, record, mixed) {
+    const stamp = record?.[1], event = record?.[2] ?? line;
+    const dated = stamp && stamp[0] !== "[";
+    if (mixed && !dated)
         return;
-    const [level, ...fields] = lines[0].split(" ");
-    const keys = fields.map(field => field.split("=", 1)[0]);
-    if (keys.length < 2 || keys.includes("timestamp") || new Set(keys).size !== keys.length ||
-        keys.some(key => !/^[A-Za-z_][\w.-]*$/.test(key)))
+    if (!mixed && (!/^(INFO|DEBUG) /.test(event) || /  |["'{}]/.test(event) || !dated && !event.includes("=")))
         return;
-    const output = [level, keys.join("\t")];
-    for (const line of lines) {
-        const [heading, ...cells] = line.split(" ");
-        if (heading !== level || cells.length !== keys.length)
-            return;
-        const values = cells.map((cell, i) => cell.slice(keys[i].length + 1));
-        if (!values.every((value, i) => /^[\w./:+%-]+$/.test(value) && cells[i] === keys[i] + "=" + value))
-            return;
-        output.push(values.join("\t"));
+    const keys = [], values = [];
+    if (dated) {
+        keys.push("time on " + stamp.slice(0, 10));
+        // A leading space belongs to the cell. Otherwise the separator was T.
+        values.push(stamp.slice(stamp[10] === "T" ? 11 : 10));
+        if (mixed)
+            return { message: "", header: keys[0] + "\tlog event", cells: values[0] + "\t" + event };
     }
-    return output;
+    else if (stamp) {
+        keys.push("timestamp");
+        values.push(stamp);
+    }
+    const words = event.split(" ");
+    const first = words.findIndex(word => word.includes("="));
+    const fields = first < 0 ? [] : words.splice(first);
+    if (!stamp && fields.length < 2)
+        return;
+    for (const field of fields) {
+        const pair = /^([A-Za-z_][\w.-]*)=([\w./:+%-]+)$/.exec(field);
+        if (!pair || pair[1] === "timestamp")
+            return;
+        keys.push(pair[1]);
+        values.push(pair[2]);
+    }
+    if (new Set(keys).size !== keys.length)
+        return;
+    return { message: words.join(" "), header: keys.join("\t"), cells: values.join("\t") };
+}
+function fieldTable(lines, records, mixed) {
+    const rows = lines.map((line, i) => tableRow(line, records[i], mixed));
+    const output = [];
+    let changed = false;
+    for (let i = 0; i < rows.length;) {
+        const row = rows[i];
+        let end = i + 1;
+        if (row)
+            while (rows[end]?.message === row.message && rows[end]?.header === row.header)
+                end++;
+        // A bare clock after a single-column table would read as an extra event.
+        if (row && end - i >= 3 && (row.header.includes("\t") || !/^ *\d\d:\d\d:\d\d/.test(lines[end] ?? ""))) {
+            if (row.message)
+                output.push(row.message);
+            output.push(row.header);
+            while (i < end)
+                output.push(rows[i++].cells);
+            changed = true;
+        }
+        else {
+            while (i < end)
+                output.push(lines[i++]);
+        }
+    }
+    if (changed)
+        return output;
 }
 function prefixes(lines, log) {
     const output = [];
@@ -189,24 +249,49 @@ function restores(output, lines) {
     }
     return rows.length === lines.length && lines.every((line, i) => rows[i] === line);
 }
-export function layoutCandidates(lines, newline, ending) {
+export function layoutCandidates(lines, newline, ending, records, proseTargets) {
     const result = [];
-    if (lines.some(line => reserved.test(line) || line.includes("  (x")))
-        return result;
     const log = lines.map(line => diagnostic.test(line) || stack.test(line) || structured.test(line));
-    if (log.some(Boolean)) {
-        const table = fieldTable(lines);
-        if (table)
-            result.push(table.join(newline) + ending);
+    const hasLog = log.some(Boolean);
+    const content = lines.filter(Boolean);
+    const repeats = new Set(content).size < content.length;
+    if (repeats && (hasLog || lines.every(line => !line || plainLine.test(line) || heading.test(line)))) {
+        const folded = blocks(lines, hasLog ? log : lines.map(Boolean));
+        if (folded.length && folded.length < lines.length && restores(folded, lines)) {
+            result.push(folded.join(newline) + ending);
+        }
+    }
+    if (lines.some(line => line.includes("  (x")))
+        return result;
+    if (!hasLog && proseTargets && !lines.some(line => compilerDiagnostic.test(line))) {
+        const prose = lines.join(newline) + ending;
+        const compact = compactProse(prose, proseTargets, result[0]);
+        if (compact.length < prose.length)
+            result.push(compact);
+    }
+    if (hasLog) {
+        if (lines.length >= 3 && !lines.some(line => line.includes("\t") || line.startsWith("time on "))) {
+            const table = fieldTable(lines, records, false);
+            if (table)
+                result.push(table.join(newline) + ending);
+            if (records.some(row => row && row[1][0] !== "[")) {
+                const events = fieldTable(lines, records, true);
+                if (events)
+                    result.push(events.join(newline) + ending);
+            }
+        }
         const shared = shareDirectory(lines, log, newline, ending);
         if (shared)
             result.push(shared);
-        for (const output of [blocks(lines, log), positions(lines, log), prefixes(lines, log)]) {
-            if (output.length <= lines.length + 1 && restores(output, lines))
+        const layouts = [prefixes(lines, log)];
+        if (repeats && !hasSections(lines))
+            layouts.push(positions(lines, log));
+        for (const output of layouts) {
+            if (output.length !== lines.length && restores(output, lines))
                 result.push(output.join(newline) + ending);
         }
     }
-    if (lines.includes("")) {
+    if (repeats && lines.includes("")) {
         const separator = newline + newline;
         const parts = lines.join(newline).split(separator);
         const output = [];

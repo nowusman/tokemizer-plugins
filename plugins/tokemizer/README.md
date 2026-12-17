@@ -1,4 +1,4 @@
-# Tokemizer for agents
+# Tokemizer for Claude
 
 [Tokemizer](https://www.tokemizer.com) · [Plans and pricing](https://www.tokemizer.com/plans)
 
@@ -6,7 +6,11 @@ Find Tokemizer in the [Claude Directory](https://claude.ai/directory) when the l
 
 In Claude Chat, type `/` and choose `tokemizer-paste` when the card is enabled. With a connector-only install, ask **Open Tokemizer Paste** in the conversation. Paste into the card with Ctrl+V or Command+V.
 
-The directory version also includes a Claude Code mod. In Code, run `/tokemizer login` and `/tokemizer on`. If your session does not sync directory plugins, run `/plugin install tokemizer-context --marketplace nowusman/tokemizer-plugins#claude`.
+Connect the Tokemizer account you use for your references. Choose **Sign in** or **Use API key** on the Tokemizer connection page. The remote MCP endpoint is https://www.tokemizer.com/api/mcp/agent.
+
+To share a file, open the [Integration page](https://www.tokemizer.com/dashboard/integration?app=claude) and click **Choose text file**. Copy the resulting question into the same agent.
+
+The server receives the task and source reference. It returns a compact view with optional exact-line retrieval. Use a Tokemizer source reference when working with a file in Claude. See [privacy](https://www.tokemizer.com/privacy) and [support](https://www.tokemizer.com/contact).
 
 ### What the Claude Code mod does
 
@@ -16,7 +20,10 @@ In Cowork, add the directory plugin through **Customize → Plugins** and start 
 
 At session start, Tokemizer restores Paste preferences, registers the `/tokemizer` command and provides two tools. It answers `tokemizer` for status and controls and `expand_context` for authorized recovery. The command hook handles only `/tokemizer`.
 
-- **Paste** opens a review pane, displays progress above the prompt and clears the pane state on close. It prepares text submitted in the pane. When you enable Automatic Paste, the composer edit hook also prepares eligible incoming pasted text. These actions use your sign-in and Paste settings independently of workspace approval. Paste can append to your unsent draft or let you review and copy. It holds submission during an automatic paste and never sends a message.
+**Paste** opens a review pane, displays progress above the prompt and clears the pane state on close. It prepares text submitted in the pane. When you enable Automatic Paste, the composer edit hook also prepares eligible incoming pasted text. These actions use your sign-in and Paste settings independently of workspace approval. Paste can append to your unsent draft or let you review and copy. It holds submission during an automatic paste and never sends a message.
+
+The following hooks run only with the optional [Automatic optimization add-on](https://www.tokemizer.com/install?app=claude-code#automatic-optimization).
+
 - **Workspace** requires sign-in and folder confirmation. With `/tokemizer on`, native Bash runs first. The hook can replace stdout, stderr or error text with prepared output, or withhold it. It does not rerun the command. Native Read also runs first. The session hook can replace the model-facing text of eligible complete reads. Partial reads, excluded files and unrelated tools stay native.
 - **Additional inputs** require `/tokemizer on all`. The submit hook can replace eligible SDK prompt text. The skill hook can replace the current project skill prompt in memory. The attachment hook can replace the text of an eligible mentioned file. They can hold content when required by privacy settings or strict mode. They do not edit project files or instructions on disk.
 
@@ -35,9 +42,3 @@ The mod runs these programs directly without a shell. It never runs a command re
 - Under `~/.tokemizer` or Windows `%LOCALAPPDATA%/Tokemizer`, the mod reads and writes `credentials/claude-code.json` for sign-in and `workspaces.json` for approvals shared across local Tokemizer hosts. It creates adjacent locks and temporary files, uses Claude’s built-in `$.fs.rename` to replace the saved record, and removes temporary files. On Windows it creates and removes an empty `.init-*` marker to initialize a directory with inherited permissions. Claude’s store holds `automaticPaste` and `addToDraft`.
 
 `/tokemizer off` pauses workspace preparation. `/tokemizer revoke` removes the workspace approval. `/tokemizer logout` disconnects this Claude Code sign-in.
-
-Connect the Tokemizer account you use for your references. Choose **Sign in** or **Use API key** on the Tokemizer connection page. The remote MCP endpoint is https://www.tokemizer.com/api/mcp/agent.
-
-To share a file, open the [Integration page](https://www.tokemizer.com/dashboard/integration?app=claude) and click **Choose text file**. Copy the resulting question into the same agent.
-
-The server receives the task and source reference. It returns a compact view with optional exact-line retrieval. Use a Tokemizer source reference when working with a file in Claude. See [privacy](https://www.tokemizer.com/privacy) and [support](https://www.tokemizer.com/contact).
