@@ -1,0 +1,13 @@
+{
+  "name": "tokemizer",
+  "version": "0.3.5",
+  "description": "Reduce tokens in shared logs, diffs, and text files. Recover exact source lines when needed.",
+  "author": {
+    "name": "Tokemizer",
+    "url": "https://www.tokemizer.com"
+  },
+  "homepage": "https://www.tokemizer.com",
+  "repository": "https://github.com/nowusman/tokemizer-plugins",
+  "license": "SEE LICENSE IN LICENSE",
+  "logo": "assets/icon.png"
+}
