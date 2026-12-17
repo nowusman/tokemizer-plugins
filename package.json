@@ -1,6 +1,8 @@
 {
   "name": "@tokemizer/cline",
-  "version": "0.3.2",
+  "description": "Review text and use approved workspace tools in Cline.",
+  "homepage": "https://www.tokemizer.com",
+  "version": "0.3.4",
   "private": true,
   "type": "module",
   "exports": {
@@ -9,7 +11,6 @@
   "files": [
     "tokemizer.js",
     "dist/mcp.mjs",
-    "dist/hook.mjs",
     "skills",
     "logo.png"
   ],
@@ -21,8 +22,7 @@
         ],
         "capabilities": [
           "mcp",
-          "commands",
-          "hooks"
+          "commands"
         ]
       }
     ]
