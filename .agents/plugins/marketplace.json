@@ -10,7 +10,7 @@
         "source": "local",
         "path": "./plugins/tokemizer"
       },
-      "description": "Prepare approved context and recover exact source lines.",
+      "description": "Shorten pasted text in Codex and recover exact lines from approved workspace files.",
       "policy": {
         "installation": "AVAILABLE",
         "authentication": "ON_INSTALL"

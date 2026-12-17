@@ -1,13 +1,13 @@
 {
   "name": "tokemizer",
-  "version": "0.3.2",
-  "description": "Prepare approved context and recover exact source lines.",
+  "version": "0.3.4",
+  "description": "Shorten pasted text in Codex and recover exact lines from approved workspace files.",
+  "homepage": "https://www.tokemizer.com",
   "author": {
     "name": "Tokemizer",
     "url": "https://www.tokemizer.com"
   },
   "repository": "https://github.com/nowusman/tokemizer-plugins",
   "skills": "./skills/",
-  "mcpServers": "./.mcp.json",
-  "hooks": "./hooks/hooks.json"
+  "mcpServers": "./.mcp.json"
 }

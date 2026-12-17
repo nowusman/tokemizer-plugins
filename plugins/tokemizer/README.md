@@ -2,16 +2,18 @@
 
 [Tokemizer](https://www.tokemizer.com) · [Plans and pricing](https://www.tokemizer.com/plans)
 
-Use **Open Tokemizer Paste** to shorten a log or draft you choose. The public directory package includes hosted tools only.
+Use **Open Tokemizer Paste** in a conversation that supports MCP Apps to shorten a log or draft you choose. Paste needs a connected account. Workspace approval is separate. The public directory package includes hosted tools only.
 
 ## Automatic optimization
 
-To shorten completed shell output with Paste closed, install the local package. With Node.js 20+ and the Codex CLI available, run these commands in a terminal.
+For local workspace tools, install the local package. With Node.js 20+ and the Codex CLI available, run these commands in a terminal.
 
 ```sh
 codex plugin marketplace add https://github.com/nowusman/tokemizer-plugins --ref codex
 codex plugin add tokemizer@tokemizer
 ```
+
+For completed shell output, install the optional [Automatic optimization](https://www.tokemizer.com/install?app=codex#automatic-optimization) add-on.
 
 1. Restart Codex and ask Tokemizer to sign in.
 2. Open **Settings → Hooks** on desktop or `/hooks` in the CLI. Review and trust Tokemizer’s `SessionStart` and `PostToolUse` hooks. Review any changes after an update.
