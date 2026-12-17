@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "tokemizer",
   "displayName": "Tokemizer",
-  "version": "0.3.2",
-  "description": "Prepare text and recover exact context from authorized sources.",
+  "version": "0.3.4",
+  "description": "Shorten pasted text and recover exact lines from shared sources in Antigravity.",
   "logo": "assets/icon.png",
   "suggestedPrompts": [
     "Open Tokemizer Paste"
