@@ -1,6 +1,6 @@
 {
   "name": "tokemizer",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Shorten pasted text in Codex and recover exact lines from approved workspace files.",
   "homepage": "https://www.tokemizer.com",
   "author": {
