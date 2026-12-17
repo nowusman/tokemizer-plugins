@@ -2,7 +2,7 @@
 
 [Tokemizer](https://www.tokemizer.com) · [Plans and pricing](https://www.tokemizer.com/plans)
 
-The 0.3.2 mod prepares eligible Bash output, whole-file reads and opted-in SDK prompts, project skills and file mentions inside Claude Code. The tokenizer is bundled. No separate local service, Python or Node installation is required.
+The mod includes Paste, sign-in, workspace controls and exact recovery. For eligible Bash results, complete reads and opted-in inputs, install the optional [Automatic optimization](https://www.tokemizer.com/install?app=claude-code#automatic-optimization) add-on with Node.js 20+.
 
 1. If your session does not sync the Claude Directory plugin, run `/plugin install tokemizer-context --marketplace nowusman/tokemizer-plugins#claude`.
 2. Run `/tokemizer login` and follow the Tokemizer verification link in Claude. Complete the code confirmation in your browser.
@@ -19,9 +19,9 @@ The 0.3.2 mod prepares eligible Bash output, whole-file reads and opted-in SDK p
 | `/tokemizer logout` | Disconnect this Claude sign-in. |
 | `/tokemizer paste` | Choose **Optimize** to append the result to your unsent draft. Clear **Add to draft** to review first, then choose **Add to draft** or **Copy**. |
 
-When you select Copy, the mod rechecks the account and copy-policy version. A forbidden original cannot be added back to the affected draft. Supported Python, TypeScript and TSX whole-file reads request an outline. Exact range reads stay native.
+When you select Copy, the mod rechecks the account and copy-policy version. A forbidden original cannot be added back to the affected draft. With the add-on, supported Python, TypeScript and TSX whole-file reads request an outline. Exact range reads stay native.
 
-An authorized Bash reduction can include a short-lived exact recovery handle, including a permitted, lossless reduction that sends only its receipt. It reads the requested lines from memory in that Claude Code session, after confirming current workspace and account policy. Tokemizer does not write an archive or upload the original again for recovery. Withheld originals do not get a Bash recovery handle. If adding a handle would consume too much of the saving, use `expand_context` with `latest-bash-stdout`, `latest-bash-stderr`, or `latest-bash-error` in the same session. These aliases refer to the most recent eligible prepared stream.
+An authorized Bash reduction can include a short-lived exact recovery handle, including a permitted, lossless reduction that sends only its receipt. It reads the requested lines from memory in that Claude Code session, after confirming current workspace and account policy. Tokemizer does not write an archive or upload the original again for recovery. Withheld originals do not get a Bash recovery handle. If adding a handle would consume too much of the saving, use the add-on’s `expand_context` with `latest-bash-stdout`, `latest-bash-stderr`, or `latest-bash-error` in the same session. These aliases refer to the most recent eligible prepared stream.
 
 ### Development
 
@@ -35,7 +35,10 @@ In Cowork, add the directory plugin through **Customize → Plugins** and start 
 
 At session start, Tokemizer restores Paste preferences, registers the `/tokemizer` command and provides two tools. It answers `tokemizer` for status and controls and `expand_context` for authorized recovery. The command hook handles only `/tokemizer`.
 
-- **Paste** opens a review pane, displays progress above the prompt and clears the pane state on close. It prepares text submitted in the pane. When you enable Automatic Paste, the composer edit hook also prepares eligible incoming pasted text. These actions use your sign-in and Paste settings independently of workspace approval. Paste can append to your unsent draft or let you review and copy. It holds submission during an automatic paste and never sends a message.
+**Paste** opens a review pane, displays progress above the prompt and clears the pane state on close. It prepares text submitted in the pane. When you enable Automatic Paste, the composer edit hook also prepares eligible incoming pasted text. These actions use your sign-in and Paste settings independently of workspace approval. Paste can append to your unsent draft or let you review and copy. It holds submission during an automatic paste and never sends a message.
+
+The following hooks run only with the optional [Automatic optimization add-on](https://www.tokemizer.com/install?app=claude-code#automatic-optimization).
+
 - **Workspace** requires sign-in and folder confirmation. With `/tokemizer on`, native Bash runs first. The hook can replace stdout, stderr or error text with prepared output, or withhold it. It does not rerun the command. Native Read also runs first. The session hook can replace the model-facing text of eligible complete reads. Partial reads, excluded files and unrelated tools stay native.
 - **Additional inputs** require `/tokemizer on all`. The submit hook can replace eligible SDK prompt text. The skill hook can replace the current project skill prompt in memory. The attachment hook can replace the text of an eligible mentioned file. They can hold content when required by privacy settings or strict mode. They do not edit project files or instructions on disk.
 

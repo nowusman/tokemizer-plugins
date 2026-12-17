@@ -7,9 +7,9 @@
     {
       "name": "tokemizer-context",
       "source": "./plugins/tokemizer-context",
-      "description": "Use /tokemizer paste to shorten text in Claude Code. Approve a workspace to also prepare Bash output, file reads, skills and prompts.",
-      "version": "0.3.2"
+      "description": "Use /tokemizer paste to shorten text in Claude Code. Review, copy or add to your unsent draft.",
+      "version": "0.3.4"
     }
   ],
-  "description": "Use /tokemizer paste to shorten text in Claude Code. Approve a workspace to also prepare Bash output, file reads, skills and prompts."
+  "description": "Use /tokemizer paste to shorten text in Claude Code. Review, copy or add to your unsent draft."
 }

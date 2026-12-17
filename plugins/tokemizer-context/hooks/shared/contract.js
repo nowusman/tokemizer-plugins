@@ -5,6 +5,7 @@ export const LOCAL_LOG_HARD_MAX_CHARS = profile.hard_max_chars;
 // Admission threshold for cloud-only automatic context hooks.
 export const MIN_AUTO_REMOTE_CHARS = 1001;
 export const MAX_BYTES = 200_000;
+export const MAX_DRAFT_DELIVERED_TOKENS = 32_768;
 export const PREPARE_DEADLINE_MS = 3_000;
 export const PASTE_DEADLINE_MS = 30_000;
 export const RECHECK_AFTER_MS = 300_000;
@@ -12,7 +13,7 @@ export const LOCAL_LOG_MIN_SAVING = profile.min_saving_percent / 100;
 export const DEFAULT_INPUTS = ["output", "read", "recovery"];
 export const REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error", "local_limit_changed", "local_policy_changed"];
 export const contract = {
-    version: "0.3.2",
+    version: "0.3.4",
     constants: { MIN_AUTO_REMOTE_CHARS, MAX_BYTES, PREPARE_DEADLINE_MS, PASTE_DEADLINE_MS, RECHECK_AFTER_MS,
         LOCAL_LOG_DEFAULT_MAX_CHARS, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_LOG_MIN_SAVING },
     defaultInputs: DEFAULT_INPUTS,

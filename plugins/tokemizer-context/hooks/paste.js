@@ -1,5 +1,7 @@
 import { AgentApiError } from "./shared/api.js";
-import { PASTE_DEADLINE_MS, PREPARE_DEADLINE_MS } from "./shared/contract.js";
+import { ClientVersionError } from "./shared/auth.js";
+import { contract, PASTE_DEADLINE_MS, PREPARE_DEADLINE_MS } from "./shared/contract.js";
+import { hookInstaller } from "./shared/agent-packages.js";
 import { fitsPaste } from "./shared/agent-file.js";
 import { warmPasteTokenizer } from "./shared/reduce.js";
 import { prepareItem, checkCopy } from "./setup.js";
@@ -20,15 +22,20 @@ let copiedPaste;
 let automatic = false;
 let addToDraft = true;
 let privacyOpen = false;
+let accountOpen = false;
+let signInLink = "";
 let automationHelp = "";
 let auto;
 function redraw(host, message) {
+    if (!operation)
+        signInLink = "";
     if (message === pasteCopy.signIn)
         needsSignIn = true;
     status = message;
     host.invalidate();
 }
 function begin(host, message) {
+    accountOpen = false;
     const current = operation = new AbortController();
     redraw(host, message);
     return current;
@@ -58,9 +65,11 @@ async function checkConnection(host, current, signIn) {
     try {
         const session = await host.openSession();
         if (signIn) {
-            await session.signIn(current.signal, code => {
-                if (operation === current)
-                    redraw(host, code);
+            await session.signIn(current.signal, (code, link) => {
+                if (operation !== current)
+                    return;
+                signInLink = link;
+                redraw(host, code);
             });
             if (operation !== current)
                 return;
@@ -72,7 +81,7 @@ async function checkConnection(host, current, signIn) {
     }
     catch (error) {
         connected = error instanceof AgentApiError && error.reason === "quota";
-        message = connected ? pasteCopy.quota
+        message = error instanceof ClientVersionError ? error.message : connected ? pasteCopy.quota
             : signIn ? "Could not connect. Try again or run /tokemizer login." : pasteCopy.signIn;
     }
     if (operation !== current)
@@ -197,7 +206,9 @@ export function resetPaste() {
     maximum = automatic === "maximum";
     writing = false;
     source = status = "";
+    signInLink = "";
     privacyOpen = false;
+    accountOpen = false;
     automationHelp = "";
     draft = undefined;
 }
@@ -310,7 +321,7 @@ export function renderAutoPaste(host, event) {
         ] });
 }
 export function renderPaste(host, event) {
-    const { Box, Button, Code, Input, Text } = host.resolve(event);
+    const { Box, Button, Code, Input, Link, Text } = host.resolve(event);
     const receipt = review;
     const current = operation;
     const rows = [];
@@ -333,19 +344,49 @@ export function renderPaste(host, event) {
             redraw(host, "Could not save this setting. Try again.");
         }
     };
-    if (!current && !receipt && needsSignIn) {
-        rows.push(Button({ key: "connect", label: "🔴 Connect Tokemizer", onPress: () => {
-                if (!operation && !review)
-                    void checkConnection(host, begin(host, "Connecting to Tokemizer…"), true);
-            } }));
+    const changeAccount = async (logout) => {
+        if (operation)
+            return;
+        auto?.abort();
+        needsSignIn = true;
+        automationHelp = "";
+        if (review?.representation === "redacted")
+            source = review.text;
+        review = draft = undefined;
+        if (!logout)
+            return void checkConnection(host, begin(host, "Connecting to Tokemizer…"), true);
+        writing = true;
+        const pending = begin(host, "Signing out…");
+        const message = await host.signOut().then(() => "Signed out of Tokemizer.", () => "Sign-out unconfirmed. Check your account.");
+        if (operation !== pending)
+            return;
+        writing = false;
+        operation = undefined;
+        redraw(host, message);
+    };
+    if (!current && needsSignIn) {
+        rows.push(Button({ key: "connect", label: "🔴 Sign in", onPress: () => changeAccount(false) }));
     }
-    else if (!current && !receipt) {
+    else if (!current) {
         rows.push(Box({ flexDirection: "row", gap: 1, children: [
-                Text({ children: ["🟢 Connected"] }),
-                Button({ key: "maximum", label: maximum ? "Max" : "Standard",
-                    onPress: () => changeMode(Boolean(automatic), !maximum) }),
-                Button({ key: "clear", label: pasteCopy.clear, onPress: () => startDraft() }),
+                Button({ key: "account", label: "🟢 Account ▾", onPress: () => {
+                        accountOpen = !accountOpen;
+                        host.invalidate();
+                    } }),
+                ...(!receipt ? [Button({ key: "maximum", label: maximum ? "Max" : "Standard",
+                        onPress: () => changeMode(Boolean(automatic), !maximum) }),
+                    Button({ key: "clear", label: pasteCopy.clear, onPress: () => startDraft() })] : []),
             ] }));
+        if (accountOpen)
+            rows.push(Box({ flexDirection: "row", gap: 1, children: [
+                    Text({ children: [Link({ href: "https://www.tokemizer.com/dashboard/integration", label: "Manage account" })] }),
+                    Button({ key: "reconnect", label: "Reconnect", onPress: () => changeAccount(false) }),
+                    Button({ key: "sign-out", label: "Sign out", onPress: () => changeAccount(true) }),
+                    Text({ children: [Link({ href: "https://www.tokemizer.com", label: "Tokemizer" })] }),
+                    Text({ children: [Link({ href: "https://www.tokemizer.com/plans", label: "Plans and pricing" })] }),
+                ] }));
+    }
+    if (!current && !receipt && !needsSignIn) {
         rows.push(Input({
             key: "paste", label: pasteCopy.source, rows: 3, autoFocus: true, value: source,
             submitLabel: pasteCopy.optimize,
@@ -359,7 +400,9 @@ export function renderPaste(host, event) {
             onSubmit: text => { void prepare(host, event.surface, text); },
         }));
     }
-    if (status)
+    if (signInLink)
+        rows.push(Text({ children: [Link({ href: signInLink, label: "Continue in browser" }), " · ", status] }));
+    else if (status)
         rows.push(Text({ children: [status] }));
     if (current && !writing) {
         rows.push(Button({
@@ -424,10 +467,12 @@ export function renderPaste(host, event) {
         }
         actions.push(Button({ key: "privacy", label: pastePrivacy.title, onPress: () => { privacyOpen = !privacyOpen; host.invalidate(); } }));
         rows.push(Box({ flexDirection: "row", gap: 1, children: actions }));
-        if (!receipt && !needsSignIn) {
+        if (!receipt) {
             rows.push(Button({ key: "workspace", label: "Automatic optimization", onPress: async () => {
                     if (automationHelp)
                         automationHelp = "";
+                    else if (needsSignIn)
+                        automationHelp = pasteCopy.signIn;
                     else {
                         const state = await host.openSession().then(s => s.status()).catch(() => null);
                         if (!state?.signed_in)
@@ -437,8 +482,19 @@ export function renderPaste(host, event) {
                     }
                     host.invalidate();
                 } }));
-            if (automationHelp)
-                rows.push(Text({ children: ["Hooks shorten eligible Bash output and file reads even when Paste is closed. ", automationHelp] }));
+            if (automationHelp) {
+                const installer = hookInstaller(contract.version, "claude-code");
+                rows.push(Text({ children: [
+                        "Optional hooks for Bash output and file reads\n", installer.npm,
+                        "\n", Link({ href: installer.download, label: "Download add-on" }), " · ",
+                        Link({ href: "https://www.tokemizer.com/install?app=claude-code#automatic-optimization", label: "Setup guide" }),
+                        "\n", automationHelp,
+                    ] }));
+                rows.push(Button({ key: "copy-npm", label: "Copy npm command", onPress: async () => {
+                        const copied = await host.copy({ text: installer.npm, surface: event.surface }).catch(() => undefined);
+                        redraw(host, copied?.isCopied ? "Copied npm command." : "Select and copy the command above.");
+                    } }));
+            }
         }
         if (!receipt)
             rows.push(Text({ children: [pasteCopy.cost] }));
