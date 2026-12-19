@@ -7,8 +7,8 @@
     {
       "name": "tokemizer",
       "source": "./extensions/tokemizer",
-      "version": "0.3.5",
-      "description": "Prepare eligible reads and use approved workspace tools."
+      "version": "0.3.6",
+      "description": "Search and shorten logs, diffs and file contents in Junie. Recover exact lines from approved workspace files."
     }
   ]
 }

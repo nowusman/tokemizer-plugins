@@ -1,5 +1,5 @@
 {
   "name": "tokemizer",
-  "description": "Search, read and recover exact lines from approved workspaces in Junie.",
-  "version": "0.3.5"
+  "description": "Search and shorten logs, diffs and file contents in Junie. Recover exact lines from approved workspace files.",
+  "version": "0.3.6"
 }

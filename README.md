@@ -6,4 +6,4 @@ Each [release](https://github.com/nowusman/tokemizer-plugins/releases) holds the
 
 Antigravity App and CLI use the [antigravity branch](https://github.com/nowusman/tokemizer-plugins/tree/antigravity).
 
-For optional automatic optimization, run `npx @tokemizer/hooks@0.3.5 install` with Node.js 20 or later. You can also [download and install the add-on manually](https://www.tokemizer.com/install#automatic-optimization). Paste works independently.
+For optional automatic optimization, run `npx @tokemizer/hooks@0.3.6 install` with Node.js 20 or later. You can also [download and install the add-on manually](https://www.tokemizer.com/install#automatic-optimization). Paste works independently.
