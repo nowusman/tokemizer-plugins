@@ -1,8 +1,8 @@
 {
   "name": "@tokemizer/cline",
-  "description": "Review text and use approved workspace tools in Cline.",
+  "description": "Shorten text in compatible Cline chats and recover exact lines from approved workspace files.",
   "homepage": "https://www.tokemizer.com",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "exports": {
