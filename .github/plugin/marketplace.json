@@ -7,9 +7,9 @@
     {
       "name": "tokemizer",
       "source": "./plugins/tokemizer",
-      "description": "Use Tokemizer in Copilot CLI to review text and recover exact lines from approved files.",
-      "version": "0.3.5"
+      "description": "Shorten prompts, logs and diffs in compatible Copilot CLI sessions. Recover exact lines from approved workspace files.",
+      "version": "0.3.6"
     }
   ],
-  "description": "Use Tokemizer in Copilot CLI to review text and recover exact lines from approved files."
+  "description": "Shorten prompts, logs and diffs in compatible Copilot CLI sessions. Recover exact lines from approved workspace files."
 }
