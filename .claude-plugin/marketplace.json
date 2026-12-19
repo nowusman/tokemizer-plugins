@@ -7,9 +7,9 @@
     {
       "name": "tokemizer-context",
       "source": "./plugins/tokemizer-context",
-      "description": "Use /tokemizer paste to shorten text in Claude Code. Review, copy or add to your unsent draft.",
-      "version": "0.3.5"
+      "description": "Shorten pasted prompts, logs and diffs in Claude Code. Review or add them to your unsent draft and recover exact lines from approved files.",
+      "version": "0.3.6"
     }
   ],
-  "description": "Use /tokemizer paste to shorten text in Claude Code. Review, copy or add to your unsent draft."
+  "description": "Shorten pasted prompts, logs and diffs in Claude Code. Review or add them to your unsent draft and recover exact lines from approved files."
 }

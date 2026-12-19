@@ -13,7 +13,7 @@ export const LOCAL_LOG_MIN_SAVING = profile.min_saving_percent / 100;
 export const DEFAULT_INPUTS = ["output", "read", "recovery"];
 export const REASON_CODES = ["signed_out", "quota", "timeout", "offline", "too_large", "no_reduction", "unsupported", "paused", "error", "local_limit_changed", "local_policy_changed"];
 export const contract = {
-    version: "0.3.5",
+    version: "0.3.6",
     constants: { MIN_AUTO_REMOTE_CHARS, MAX_BYTES, PREPARE_DEADLINE_MS, PASTE_DEADLINE_MS, RECHECK_AFTER_MS,
         LOCAL_LOG_DEFAULT_MAX_CHARS, LOCAL_LOG_HARD_MAX_CHARS, LOCAL_LOG_MIN_SAVING },
     defaultInputs: DEFAULT_INPUTS,

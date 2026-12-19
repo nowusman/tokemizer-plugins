@@ -5,7 +5,7 @@ import { hookInstaller } from "./shared/agent-packages.js";
 import { fitsPaste } from "./shared/agent-file.js";
 import { warmPasteTokenizer } from "./shared/reduce.js";
 import { prepareItem, checkCopy } from "./setup.js";
-import { pasteCopy, pastePrivacy, savedLine } from "./shared/paste-copy.js";
+import { automationCopy, pasteCopy, pastePrivacy, savedLine } from "./shared/paste-copy.js";
 const PANE = "tokemizer-paste";
 const MAX_PREVIEW_CHARS = 99_000;
 const capability = (surface) => surface === "vscode" ? "claude-code-vscode-paste" : "claude-code-terminal-paste";
@@ -465,10 +465,9 @@ export function renderPaste(host, event) {
             actions.push(Button({ key: "edit-input", label: pasteCopy.edit, onPress: () => { review = undefined; redraw(host, ""); } }));
             actions.push(Button({ key: "original", label: pasteCopy.copyOriginal, onPress: () => deliver(host, event.surface, receipt, "original") }));
         }
-        actions.push(Button({ key: "privacy", label: pastePrivacy.title, onPress: () => { privacyOpen = !privacyOpen; host.invalidate(); } }));
-        rows.push(Box({ flexDirection: "row", gap: 1, children: actions }));
+        const help = [];
         if (!receipt) {
-            rows.push(Button({ key: "workspace", label: "Automatic optimization", onPress: async () => {
+            help.push(Button({ key: "workspace", label: automationCopy.title + (automationHelp ? " ▴" : " ▾"), onPress: async () => {
                     if (automationHelp)
                         automationHelp = "";
                     else if (needsSignIn)
@@ -482,19 +481,35 @@ export function renderPaste(host, event) {
                     }
                     host.invalidate();
                 } }));
-            if (automationHelp) {
-                const installer = hookInstaller(contract.version, "claude-code");
-                rows.push(Text({ children: [
-                        "Optional hooks for Bash output and file reads\n", installer.npm,
-                        "\n", Link({ href: installer.download, label: "Download add-on" }), " · ",
-                        Link({ href: "https://www.tokemizer.com/install?app=claude-code#automatic-optimization", label: "Setup guide" }),
-                        "\n", automationHelp,
-                    ] }));
-                rows.push(Button({ key: "copy-npm", label: "Copy npm command", onPress: async () => {
-                        const copied = await host.copy({ text: installer.npm, surface: event.surface }).catch(() => undefined);
-                        redraw(host, copied?.isCopied ? "Copied npm command." : "Select and copy the command above.");
-                    } }));
-            }
+        }
+        help.push(Button({ key: "privacy", label: pastePrivacy.title + (privacyOpen ? " ▴" : " ▾"), onPress: () => { privacyOpen = !privacyOpen; host.invalidate(); } }));
+        const separated = (controls) => Box({
+            flexDirection: "row", gap: 1,
+            children: controls.flatMap((control, index) => index ? [Text({ children: ["|"] }), control] : [control]),
+        });
+        const columns = event.component === "Pane" ? event.props?.bodyColumns ?? 80 : 80;
+        if (columns >= 96)
+            rows.push(separated([...actions, ...help]));
+        else if (columns < 48)
+            rows.push(Box({ flexDirection: "column", children: [...actions, ...help] }));
+        else {
+            if (actions.length)
+                rows.push(separated(actions));
+            rows.push(separated(help));
+        }
+        if (!receipt && automationHelp) {
+            const installer = hookInstaller(contract.version, "claude-code");
+            rows.push(Text({ children: [
+                    "Optional hooks shorten eligible Bash output and file reads. ", automationCopy.independence,
+                    "\n", installer.npm, "\n",
+                    Link({ href: installer.download, label: "Download add-on" }), "  ",
+                    Link({ href: "https://www.tokemizer.com/install?app=claude-code#automatic-optimization", label: "Setup guide" }),
+                    "\n", automationHelp,
+                ] }));
+            rows.push(Button({ key: "copy-npm", label: "Copy npm command", onPress: async () => {
+                    const copied = await host.copy({ text: installer.npm, surface: event.surface }).catch(() => undefined);
+                    redraw(host, copied?.isCopied ? "Copied npm command." : "Select and copy the command above.");
+                } }));
         }
         if (!receipt)
             rows.push(Text({ children: [pasteCopy.cost] }));
