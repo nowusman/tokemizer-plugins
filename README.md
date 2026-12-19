@@ -1,13 +1,13 @@
 # Tokemizer Automatic Optimization
 
-Requires Tokemizer 0.3.5 on both the client and server. Install the matching integration first. Earlier clients may already include automatic hooks. This optional add-on shortens eligible tool output in approved projects. Released savings count toward your plan. Local plugins run with your permissions. Only install packages you trust.
+Requires Tokemizer 0.3.6 on both the client and server. Install the matching integration first. Earlier clients may already include automatic hooks. This optional add-on shortens eligible tool output in approved projects. Released savings count toward your plan. Local plugins run with your permissions. Only install packages you trust.
 
-Use Node.js 20 or later. Run `npx @tokemizer/hooks@0.3.5 install` and select one or more clients. Append client names to skip the picker, for example `install vscode cursor`.
+Use Node.js 20 or later. Run `npx @tokemizer/hooks@0.3.6 install` and select one or more clients. Append client names to skip the picker, for example `install vscode cursor`.
 
-For manual installation, [download the archive](https://github.com/nowusman/tokemizer-plugins/releases/download/tokemizer-agent-v0.3.5/tokemizer-hooks-0.3.5.tgz) into an empty folder. Verify it against [SHA256SUMS](https://github.com/nowusman/tokemizer-plugins/releases/download/tokemizer-agent-v0.3.5/SHA256SUMS), then run the following commands there.
+For manual installation, [download the archive](https://github.com/nowusman/tokemizer-plugins/releases/download/tokemizer-agent-v0.3.6/tokemizer-hooks-0.3.6.tgz) into an empty folder. Verify it against [SHA256SUMS](https://github.com/nowusman/tokemizer-plugins/releases/download/tokemizer-agent-v0.3.6/SHA256SUMS), then run the following commands there.
 
 ```sh
-tar -xzf tokemizer-hooks-0.3.5.tgz
+tar -xzf tokemizer-hooks-0.3.6.tgz
 node package/setup.mjs install
 ```
 
