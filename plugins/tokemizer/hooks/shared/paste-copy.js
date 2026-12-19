@@ -60,10 +60,15 @@ export const pasteCopy = {
     redactedNoSaving: "Sensitive text redacted · No tokens saved",
 };
 export const pasteCopyIcon = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 4V3H3v12h1"/></svg>';
+export const automationCopy = {
+    title: "Automatic optimization",
+    local: "Install the optional add-on to shorten eligible tool output in supported local coding apps. Paste works without it.",
+    independence: "Paste works without the add-on.",
+};
 export const pastePrivacy = {
     title: "Privacy & usage",
-    reduction: "Both modes require a server connection. Standard can shorten small pastes on your device. Larger pastes and Max use the Tokemizer server.",
-    settings: "In PII Removal, use Default Rules (OOTB) to turn individual rules on or off. In My Custom Rules, add, edit, or delete patterns and replacements. Changes apply across apps connected to this account.",
+    reduction: "Standard can shorten small pastes on your device. Larger pastes and Max use the Tokemizer server. Both modes need a connection.",
+    settings: "Manage which sensitive text Tokemizer masks. Your default and custom PII rules apply across connected apps.",
     settingsLabel: "Open PII Removal",
     settingsUrl: "https://www.tokemizer.com/pii-removal",
 };
@@ -77,10 +82,13 @@ export function createPastePrivacy() {
     const reduction = document.createElement("p");
     reduction.textContent = pastePrivacy.reduction;
     const settings = document.createElement("p");
+    const content = document.createElement("div");
+    content.className = "paste-disclosure";
     const link = document.createElement("a");
     Object.assign(link, { textContent: pastePrivacy.settingsLabel, href: pastePrivacy.settingsUrl, target: "_blank", rel: "noopener noreferrer" });
-    settings.append(pastePrivacy.settings, " ", link);
-    help.append(title, reduction, settings);
+    settings.textContent = pastePrivacy.settings;
+    content.append(reduction, settings, link);
+    help.append(title, content);
     return help;
 }
 export function redactionLine(redactions) {

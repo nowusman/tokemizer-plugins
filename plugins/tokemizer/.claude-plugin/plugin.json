@@ -1,8 +1,8 @@
 {
   "name": "tokemizer-context",
   "displayName": "Tokemizer",
-  "version": "0.3.5",
-  "description": "Shorten prompts, logs and diffs in Claude before sending. Recover exact lines from shared files. Plans at https://www.tokemizer.com/plans.",
+  "version": "0.3.6",
+  "description": "Shorten pasted prompts, logs and diffs in Claude Chat and Cowork. Recover exact lines from shared files.",
   "author": { "name": "Tokemizer", "url": "https://www.tokemizer.com" },
   "repository": "https://github.com/nowusman/tokemizer-plugins",
   "homepage": "https://www.tokemizer.com",
