@@ -1,9 +1,9 @@
 # Tokemizer for Grok Build
 
-Use Tokemizer to reduce tokens in authorized logs, diffs and text files shared through Tokemizer. The skill helps find compact context and recover exact source lines when needed.
+Shorten shared logs, diffs and text files. Recover exact lines when needed.
 
-Connect the Tokemizer MCP server in Grok Build and authorize your account through OAuth. The plugin uses the hosted endpoint at https://www.tokemizer.com/api/mcp/agent and requests access to references you share. Create references at https://www.tokemizer.com/dashboard/integration. The package contains only the MCP configuration and skill, with no local executable code or automatic hooks.
+Connect to https://www.tokemizer.com/api/mcp/agent with Tokemizer OAuth. Share sources from the [Integration page](https://www.tokemizer.com/dashboard/integration). The package contains the skill and hosted connector configuration.
 
-For clipboard and selection preparation, install the Tokemizer editor extension from https://open-vsx.org/extension/tokemizer/tokemizer.
+For clipboard and selection preparation, install the [editor extension](https://open-vsx.org/extension/tokemizer/tokemizer).
 
-See [LICENSE](LICENSE), [Privacy](https://www.tokemizer.com/privacy) and [Support](https://www.tokemizer.com/contact).
+[Tokemizer](https://www.tokemizer.com) · [Plans and pricing](https://www.tokemizer.com/plans) · [Privacy](https://www.tokemizer.com/privacy) · [Support](https://www.tokemizer.com/contact) · [License](LICENSE)
