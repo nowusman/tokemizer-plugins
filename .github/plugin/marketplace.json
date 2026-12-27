@@ -8,7 +8,7 @@
       "name": "tokemizer",
       "source": "./plugins/tokemizer",
       "description": "Shorten prompts, logs and diffs in compatible Copilot CLI sessions. Recover exact lines from approved workspace files.",
-      "version": "0.3.6"
+      "version": "0.3.7"
     }
   ],
   "description": "Shorten prompts, logs and diffs in compatible Copilot CLI sessions. Recover exact lines from approved workspace files."
