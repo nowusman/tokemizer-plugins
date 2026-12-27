@@ -2,7 +2,7 @@
   "name": "@tokemizer/cline",
   "description": "Shorten text in compatible Cline chats and recover exact lines from approved workspace files.",
   "homepage": "https://www.tokemizer.com",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "private": true,
   "type": "module",
   "exports": {
