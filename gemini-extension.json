@@ -1,6 +1,6 @@
 {
   "name": "tokemizer",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "Shorten prompts, logs and diffs and recover exact lines from approved workspace files in Gemini CLI.",
   "mcpServers": {
     "tokemizer": {

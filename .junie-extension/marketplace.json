@@ -7,7 +7,7 @@
     {
       "name": "tokemizer",
       "source": "./extensions/tokemizer",
-      "version": "0.3.6",
+      "version": "0.3.7",
       "description": "Search and shorten logs, diffs and file contents in Junie. Recover exact lines from approved workspace files."
     }
   ]
