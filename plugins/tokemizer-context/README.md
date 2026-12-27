@@ -4,7 +4,7 @@
 
 The mod includes Paste, sign-in, workspace controls and exact recovery. For eligible Bash results, complete reads and opted-in inputs, install the optional [Automatic optimization](https://www.tokemizer.com/install?app=claude-code#automatic-optimization) add-on with Node.js 20+.
 
-1. If your session does not sync the Claude Directory plugin, run `/plugin install tokemizer-context --marketplace nowusman/tokemizer-plugins#claude`.
+1. The Claude Directory plugin does not include this mod. Run `/plugin install tokemizer-context --marketplace nowusman/tokemizer-plugins#claude`.
 2. Run `/tokemizer login` and follow the Tokemizer verification link in Claude. Complete the code confirmation in your browser.
 3. Run `/tokemizer paste` to optimize pasted text. Both modes require a connection.
 4. For workspace tools and hooks, run `/tokemizer on` in the folder you want to enable. Review the folder, inputs and billing terms in Claude’s confirmation dialog.
@@ -31,7 +31,7 @@ Install the locked dependencies under `integrations/core`. Run `node integration
 
 In the Desktop Code tab, check `/plugin` for Tokemizer and run `/tokemizer status`. Use `/tokemizer login` and `/tokemizer on` to approve a project. Paste works independently.
 
-In Cowork, add the directory plugin through **Customize → Plugins** and start a new local task. Check for the registered Tokemizer command. If `/tokemizer status` is unavailable, use Paste or switch to Code. A working connector alone does not verify the mod.
+The Claude Directory plugin does not include this mod. In Cowork, use Paste or switch to Code. A working connector alone does not verify the mod.
 
 At session start, Tokemizer restores Paste preferences, registers the `/tokemizer` command and provides two tools. It answers `tokemizer` for status and controls and `expand_context` for authorized recovery. The command hook handles only `/tokemizer`.
 

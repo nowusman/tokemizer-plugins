@@ -1,6 +1,6 @@
 import { AgentApiError, makeLocalRelease } from "./shared/api.js";
 import { fitsPaste } from "./shared/agent-file.js";
-import { contract, LOCAL_LOG_HARD_MAX_CHARS, MIN_AUTO_REMOTE_CHARS } from "./shared/contract.js";
+import { contract, LOCAL_LOG_HARD_MAX_CHARS, MIN_EXTRA_CALL_CHARS } from "./shared/contract.js";
 import { classifyItem, commitFailure, decideDelivery } from "./shared/delivery.js";
 import { localOutputCandidate, prepareLocalPaste, withinPasteLimit } from "./shared/reduce.js";
 import { createToolRegistry } from "./shared/tools.js";
@@ -65,9 +65,8 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
     let recovery;
     const canTryLocal = !maximum && !file && (input === "output" ? localOutputCandidate(text) :
         (input === "prompt" || explicit) && withinPasteLimit(text, LOCAL_LOG_HARD_MAX_CHARS));
-    const chars = Array.from(text).length;
     let item = explicit ? (fitsPaste(text) ? "eligible" : "too_large")
-        : classifyItem({ inScope: true, chars, bytes: new TextEncoder().encode(text).length, qualifiesBelowGate: input === "prompt" || canTryLocal });
+        : classifyItem({ inScope: !!text.trim(), bytes: new TextEncoder().encode(text).length });
     const decision = () => {
         const d = decideDelivery(item, strict, outcome);
         return d.kind === "deliver" ? { text: d.text, original, saved: retry.saved || 0, input: retry.input || 0,
@@ -76,7 +75,7 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
     };
     const live = () => active && !signal.aborted && Date.now() < expires;
     async function work(allowLocal = true) {
-        if (!live() || !text.trim() || item === "too_large" || item === "below_gate")
+        if (!live() || !text.trim() || item === "too_large")
             return;
         const s = await openSession(), key = await s.identity();
         if (!key) {
@@ -125,7 +124,7 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
             release = { sealed: planned };
         }
         else {
-            const candidate = !retry.local && allowLocal && canTryLocal ? await prepareLocalPaste(text, info, signal, explicit ? "strict_shrink" : "context") : null;
+            const candidate = !retry.local && allowLocal && canTryLocal ? await prepareLocalPaste(text, info, signal, explicit ? "strict_shrink" : input === "output" ? "output" : "context") : null;
             if (retry.local || candidate) {
                 original = retry.local ? retry.local.receipt.input_sha256 === retry.local.receipt.permitted_sha256 : candidate.representation === "original";
                 if (!original) {
@@ -139,14 +138,9 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
                     retry.local = release.local;
             }
             else {
-                if (input === "output" && chars < MIN_AUTO_REMOTE_CHARS) {
-                    item = "below_gate";
-                    why = "no_reduction";
-                    return;
-                }
                 if (!await current())
                     return;
-                const lang = input === "read" && (file?.endsWith(".tsx") ? "tsx" : file?.endsWith(".ts") ? "typescript" : file?.endsWith(".py") ? "python" : undefined);
+                const lang = input === "read" && text.length >= MIN_EXTRA_CALL_CHARS && (file?.endsWith(".tsx") ? "tsx" : file?.endsWith(".ts") ? "typescript" : file?.endsWith(".py") ? "python" : undefined);
                 const p = await api.prepare({ text, capability, operationId, deadlineAt: expires, signal, ...(explicit ? { policy: "strict_shrink", maximum } : {}), ...(lang ? { representation: "outline", language: lang } : {}) });
                 if (p.kind !== "sealed") {
                     why = p.kind === "blocked" && p.reason === "error" || p.kind === "no_reduction" && !p.originalPermitted ? "redacted" : p.reason ?? "no_reduction";
@@ -185,10 +179,6 @@ export async function prepareItem(openSession, { input, text, signal, approval, 
             delete retry.local;
             if (r.reason === "local_policy_changed")
                 onDenied();
-            if (input === "output" && chars < MIN_AUTO_REMOTE_CHARS) {
-                outcome = { kind: "blocked" };
-                return;
-            }
             outcome = { kind: "not_attempted" };
             return work(false);
         }

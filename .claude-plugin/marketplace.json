@@ -8,7 +8,7 @@
       "name": "tokemizer-context",
       "source": "./plugins/tokemizer-context",
       "description": "Shorten pasted prompts, logs and diffs in Claude Code. Review or add them to your unsent draft and recover exact lines from approved files.",
-      "version": "0.3.6"
+      "version": "0.3.7"
     }
   ],
   "description": "Shorten pasted prompts, logs and diffs in Claude Code. Review or add them to your unsent draft and recover exact lines from approved files."

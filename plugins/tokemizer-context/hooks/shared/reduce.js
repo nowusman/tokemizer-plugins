@@ -144,28 +144,43 @@ function localCandidates(raw, proseTargets) {
 }
 export const withinPasteLimit = (value, limit) => Number.isInteger(limit) && limit >= 1 && limit <= LOCAL_LOG_HARD_MAX_CHARS
     && fitsPaste(value, limit);
-export const localOutputCandidate = (text) => withinPasteLimit(text, LOCAL_LOG_HARD_MAX_CHARS) && text.includes("\n") && hasDiagnostics(text);
+function diagnosticDisplay(text) {
+    if (!text.includes("\x1b[") || /\r(?!\n)/.test(text))
+        return text;
+    const plain = text.replace(/\x1b\[[0-9;]*m/g, code => code.slice(2, -1).split(";").every(value => /^(?:0|1|2|22|[34][0-79]|9[0-7]|10[0-7])?$/.test(value)) ? "" : code);
+    return !plain.includes("\x1b") && hasDiagnostics(plain) && !literalTask.test(plain) ? plain : text;
+}
+export function localOutputCandidate(text, capability) {
+    if (!withinPasteLimit(text, LOCAL_LOG_HARD_MAX_CHARS) || !text.includes("\n"))
+        return false;
+    if (hasDiagnostics(text))
+        return true;
+    if (!capability?.endsWith("-shell-result"))
+        return false;
+    return diagnosticDisplay(text) !== text || (/^\s*[\[{]/.test(text) && compactJson(text) !== undefined);
+}
 export async function prepareLocalPaste(raw, access, signal, draftPolicy = "context") {
     if (access.localProfile !== localLogProfile || !access.localMaxChars || !withinPasteLimit(raw, access.localMaxChars))
         return null;
     const policy = pastePolicy(access.localPolicy);
     if (!policy)
         return null;
-    if (signal?.aborted || !raw.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\u2028\u2029]|\||<\/?protect|<<tzm:ccr:|~~~|\x60|\{"tokemizer_columns":/iu.test(raw))
+    const display = draftPolicy === "shell" ? diagnosticDisplay(raw) : raw;
+    if (signal?.aborted || !display.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\u2028\u2029]|\||<\/?protect|<<tzm:ccr:|~~~|\x60|\{"tokemizer_columns":/iu.test(display))
         return null;
-    if (raw.includes("[[") && (!/^\s*[\[{]/.test(raw) || compactJson(raw) === undefined))
+    if (display.includes("[[") && (!/^\s*[\[{]/.test(display) || compactJson(display) === undefined))
         return null;
-    if (/^(?:#!|---|\+\+\+ |diff --git |@@ |<\?xml|<!DOCTYPE|[ \t]*(?:import |from |def |class |\w+\s*=\s*["'[{]))/m.test(raw))
+    if (/^(?:#!|---|\+\+\+ |diff --git |@@ |<\?xml|<!DOCTYPE|[ \t]*(?:import |from |def |class |\w+\s*=\s*["'[{]))/m.test(display))
         return null;
-    const exact = literalTask.test(raw)
-        || /\bwhat (?:does|do)\b/i.test(raw) && /\bmean\b/i.test(raw)
-        || /^[ \t]*(?:echo|printf|export|source|set|cd|[A-Z][a-z]+-[A-Z][A-Za-z]+)[ \t]+\S/m.test(raw)
-        || /^[ \t]*(?:select|insert|update|delete|create|alter|drop)[ \t]+.+;[ \t]*$/im.test(raw)
-        || /^\s*(?:%YAML[ \t]|[\w.-]+:[ \t]*\r?\n[ \t]+\S)/.test(raw);
-    // Only an unsent Paste draft can return a mask-only version of exact text.
-    if (exact && draftPolicy !== "strict_shrink")
+    const exact = literalTask.test(display)
+        || /\bwhat (?:does|do)\b/i.test(display) && /\bmean\b/i.test(display)
+        || /^[ \t]*(?:echo|printf|export|source|set|cd|[A-Z][a-z]+-[A-Z][A-Za-z]+)[ \t]+\S/m.test(display)
+        || /^[ \t]*(?:select|insert|update|delete|create|alter|drop)[ \t]+.+;[ \t]*$/im.test(display)
+        || /^\s*(?:%YAML[ \t]|[\w.-]+:[ \t]*\r?\n[ \t]+\S)/.test(display);
+    // An unsent Paste draft or command output can return a mask-only version of exact text. A prompt cannot.
+    if (exact && draftPolicy === "context")
         return null;
-    const [header, row] = raw.trimStart().split(/\r?\n/, 2);
+    const [header, row] = display.trimStart().split(/\r?\n/, 2);
     if (row && [",", "\t", ";"].some(delimiter => header.includes(delimiter) && row.includes(delimiter)
         && header.split(delimiter).every(cell => /^"?[A-Za-z_][\p{L}\p{N}_ .-]*"?$/u.test(cell.trim()))))
         return null;
@@ -185,7 +200,9 @@ export async function prepareLocalPaste(raw, access, signal, draftPolicy = "cont
         return null;
     const proseTargets = policy.custom.some(([, , , mask]) => permitted.includes(mask))
         ? undefined : policy.canonical.map(([, target]) => target);
-    const candidates = new Set(exact ? [] : localCandidates(permitted, proseTargets));
+    if (display !== raw && changed)
+        return null;
+    const candidates = new Set(exact ? [] : display !== raw ? [display] : localCandidates(permitted, proseTargets));
     if (!candidates.size && !changed)
         return null;
     const { countTokens, setMergeCacheSize } = await loadLogTokenizer();
@@ -215,7 +232,7 @@ export async function prepareLocalPaste(raw, access, signal, draftPolicy = "cont
     }
     if (signal?.aborted || output === raw || !best)
         return null;
-    const result = {
+    return {
         status: "optimized", optimized_output: output, original_tokens: original,
         optimized_tokens: best, privacy_normalized_tokens: normalized,
         token_savings: normalized - best, tokenizer: "cl100k_base", local: true,
@@ -223,6 +240,4 @@ export async function prepareLocalPaste(raw, access, signal, draftPolicy = "cont
         canonical_applied: canonical,
         ...(changed && { permitted_text: permitted }),
     };
-    // Small compression gains still go to the server. Policy-only changes also require a billed release.
-    return !result.token_savings || result.token_savings * 100 >= normalized * profile.min_saving_percent ? result : null;
 }

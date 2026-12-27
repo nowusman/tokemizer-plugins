@@ -1,4 +1,4 @@
-import { MAX_BYTES, MIN_AUTO_REMOTE_CHARS } from "./contract.js";
+import { MAX_BYTES } from "./contract.js";
 function protectedSpans(text) {
     const spans = [];
     let depth = 0;
@@ -27,15 +27,11 @@ export function validPreparedText(raw, output) {
     const spans = protectedSpans(raw);
     return spans !== null && JSON.stringify(protectedSpans(output)) === JSON.stringify(spans);
 }
-/** The adapter determines scope and local/explicit eligibility; no I/O occurs here. */
+/** The adapter determines scope; no I/O occurs here. */
 export function classifyItem(item) {
     if (!item.inScope)
         return "out_of_scope";
-    if (item.bytes > MAX_BYTES)
-        return "too_large";
-    if (!item.qualifiesBelowGate && item.chars < MIN_AUTO_REMOTE_CHARS)
-        return "below_gate";
-    return "eligible";
+    return item.bytes > MAX_BYTES ? "too_large" : "eligible";
 }
 /**
  * Section 4.2. Pass means leave the host event untouched, never copy or reinsert text.
@@ -47,7 +43,6 @@ export function decideDelivery(item, strict, outcome) {
     if (outcome.kind === "not_attempted" || outcome.kind === "prepare_failed") {
         switch (item) {
             case "out_of_scope":
-            case "below_gate":
                 return { kind: "pass" };
             case "eligible":
             case "too_large":
