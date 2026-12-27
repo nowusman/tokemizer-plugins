@@ -1,6 +1,6 @@
 {
   "name": "tokemizer",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "Shorten logs, diffs and text files shared with Grok Build. Recover exact lines from shared files.",
   "author": {
     "name": "Tokemizer",
